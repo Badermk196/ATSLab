@@ -53,3 +53,15 @@ vendor/ats-engine/node_modules/
 
 deploy/cloud/atslab-deploy.tar.gz
 deploy/cloud/atslab-deploy.tar.gz
+
+# the Manus session's working folders and the client deliverables: never in a public repo (added 2026-11-30)
+_brief/
+manus-slides/
+research/
+LinkedIn_Plan/
+LinkedIn_Sourcing_List.md
+uaeapply_deep_dive.md
+ATS_Lab_Admin_Playbook.pdf
+Riyaj_ATS_Resume_Report.html
+benchmark_*.png
+benchmark_*.html
