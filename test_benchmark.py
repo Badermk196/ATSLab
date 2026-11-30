@@ -55,7 +55,8 @@ class TestTheTables(unittest.TestCase):
 
     def test_rows_are_the_three_checkers_and_a_bold_average(self):
         rows = B.tables(TWO)[0]["rows"]
-        self.assertEqual([r["name"] for r in rows], ["ATS Lab", "Resume Matcher", "VeriWorkly", "Average"])
+        self.assertEqual([r["name"] for r in rows],
+                         ["ATS Lab (Resume Score)", "Resume Matcher", "VeriWorkly", "Average"])
         self.assertEqual([r["bold"] for r in rows], [False, False, False, True])
         self.assertEqual((rows[0]["orig"], rows[0]["new"], rows[0]["change"]), (46, 71, 25))
         self.assertEqual((rows[3]["orig"], rows[3]["new"], rows[3]["change"]), (40, 72, 32))
@@ -127,8 +128,9 @@ class TestRunning(unittest.TestCase):
 
         def fake_check(pdf, filename, text, title):
             self.calls.append(("lab", filename, title))
-            return {"parts": {"job_match": 50.4 if filename.startswith("orig") else 71.6}, "_doc": {"modern": filename},
-                    "target": title}
+            orig = filename.startswith("orig")
+            return {"score": 50.9 if orig else 71.6, "parts": {"job_match": 50.4 if orig else 71.6},
+                    "_doc": {"modern": filename}, "target": title}
 
         def fake_run(checker, res, job_text=""):
             self.calls.append((checker, res["_doc"]["modern"]))
@@ -149,12 +151,24 @@ class TestRunning(unittest.TestCase):
     def test_the_numbers_for_both_resumes_and_both_jobs(self):
         data = B.run_benchmark(self.inputs)
         first = data["jobs"][0]
-        self.assertEqual(first["orig"]["lab"]["score"], 50)
-        self.assertEqual(first["new"]["lab"]["score"], 72)
+        self.assertEqual(first["orig"]["lab"]["score"], 50)         # the Resume Score: 50.9 -> 50, decimals dropped
+        self.assertEqual(first["new"]["lab"]["score"], 71)
+        self.assertEqual(first["orig"][B.LAB_MATCH]["score"], 50)   # the Job match is kept beside it
+        self.assertEqual(first["new"][B.LAB_MATCH]["score"], 72)
         self.assertEqual(first["new"]["matcher"]["score"], 81)
         self.assertEqual(first["orig"]["engine"], {"score": None, "why": "installing"})
         self.assertEqual(first["new"]["engine"]["score"], 81)
         self.assertEqual(len(data["jobs"]), 2)
+
+    def test_the_ats_lab_row_is_the_resume_score_and_the_job_match_is_said_under_the_table(self):
+        """The ATS Lab row must show the same whole number a single check shows, and the Job match must stay visible."""
+        table = B.tables(B.run_benchmark(self.inputs))[0]
+        self.assertEqual(table["rows"][0]["name"], "ATS Lab (Resume Score)")
+        self.assertEqual((table["rows"][0]["orig"], table["rows"][0]["new"]), (50, 71))
+        note = [n for n in table["notes"] if "Job match for this job" in n]
+        self.assertEqual(len(note), 1)
+        self.assertIn("50% (original resume), 72% (1000Jobs resume)", note[0])
+        self.assertIn("Job match for this job", B.table_html(table))
 
     def test_a_saved_answer_is_reused_for_the_same_resume_and_job(self):
         B.run_benchmark(self.inputs)

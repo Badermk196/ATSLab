@@ -2,10 +2,12 @@
 The Benchmark: the user's original resume against the 1000Jobs resume made for each job (1 to 5 jobs), checked by three
 checkers against that job's description:
 
-    ATS Lab (Job match)  ·  Resume Matcher  ·  VeriWorkly (Job match)
+    ATS Lab (Resume Score)  ·  Resume Matcher  ·  VeriWorkly (Job match)
 
-Nothing here changes a Lab score: the Lab is only asked for its own Job match (parts["job_match"]) and the two second
-opinions are asked the way the Second opinion cards ask them (lab_second.run).
+Nothing here changes a Lab score: the Lab is only asked for its own Resume Score (res["score"]: the same whole number a
+single check shows, decimals dropped) and the two second opinions are asked the way the Second opinion cards ask them
+(lab_second.run). The Lab's Job match for the job is kept beside it (cells["lab_match"]) and said in a note under the
+table, so the number the Second opinion cards compare with is never lost.
 
   tables(data)     the tables to show (one per job, and "Across the N jobs"): pure, no Streamlit, no I/O
   table_html(...)  the same tables as HTML (the page, the History) - text_png / text_pdf: the download files
@@ -28,6 +30,8 @@ import cv_cache
 MAX_JOBS = 5
 CHECKERS = ("lab", "matcher", "engine")
 NAMES = {"lab": "ATS Lab", "matcher": "Resume Matcher", "engine": "VeriWorkly"}
+ROW_NAMES = {"lab": "ATS Lab (Resume Score)", "matcher": "Resume Matcher", "engine": "VeriWorkly"}  # the row label
+LAB_MATCH = "lab_match"                              # the Lab's Job match, kept beside its Resume Score
 LABEL = "Benchmark"                                  # the History label of a saved benchmark
 RED_UNDER, GREEN_FROM = 50, 70                       # red under 50%, yellow 50-69%, green 70% and above
 NOT_AVAILABLE = "Not available"
@@ -62,6 +66,18 @@ def percent(value):
     return NOT_AVAILABLE if value is None else f"{int(value)}%"
 
 
+def whole(value):
+    """A score as the report shows it: a whole number, the decimals dropped (79.9 -> 79), never rounded up."""
+    return int(float(value))
+
+
+def lab_match(res):
+    """The Lab's own Job match for this job (the number the Second opinion cards compare with): kept beside the Resume
+    Score so a table can still say it."""
+    value = (res.get("parts") or {}).get("job_match")
+    return {"score": None if value is None else round(value), "why": "" if value is not None else "failed"}
+
+
 def signed(value):
     """+11%, -5%, 0%; '-' when there is no change to show."""
     if value is None:
@@ -93,7 +109,7 @@ def _cell(job, side, checker):
 
 def job_table(job):
     """One job's table: a row per checker and a bold Average row."""
-    rows = [_row(NAMES[c], _cell(job, "orig", c), _cell(job, "new", c)) for c in CHECKERS]
+    rows = [_row(ROW_NAMES[c], _cell(job, "orig", c), _cell(job, "new", c)) for c in CHECKERS]
     rows.append(_average([(r["orig"], r["new"]) for r in rows]))
     return {"title": job.get("title") or "Job", "rows": rows, "notes": notes_for(job, rows)}
 
@@ -110,6 +126,14 @@ def notes_for(job, rows):
         why = f": {'; '.join(sorted(reasons))}" if reasons else ""
         left = [NAMES[k] for k in CHECKERS if k != c]
         out.append(f"{NAMES[c]} was not available{why}. The average uses {' and '.join(left)}.")
+    said = []
+    for side in ("orig", "new"):
+        value = _cell(job, side, LAB_MATCH)
+        if value is not None:
+            said.append(f"{percent(value)} ({'original resume' if side == 'orig' else '1000Jobs resume'})")
+    if said:
+        out.append("The ATS Lab row shows the resume's own Resume Score, the same number as a single check. "
+                   f"Its Job match for this job: {', '.join(said)}.")
     return out
 
 
@@ -120,7 +144,7 @@ def across_table(jobs):
     for c in CHECKERS:
         pairs = [(_cell(j, "orig", c), _cell(j, "new", c)) for j in jobs]
         both = [(o, n) for o, n in pairs if o is not None and n is not None]
-        rows.append(_row(NAMES[c], mean([o for o, _ in both]), mean([n for _, n in both])))
+        rows.append(_row(ROW_NAMES[c], mean([o for o, _ in both]), mean([n for _, n in both])))
     rows.append(_average([(r["orig"], r["new"]) for r in rows], "Average"))
     notes = []
     for c, row in zip(CHECKERS, rows):
@@ -327,8 +351,8 @@ def ask(checker, res, job_text):
     text, same job): a failure is never kept, so the next run asks again."""
     import lab_second as SO
     if checker == "lab":
-        value = (res.get("parts") or {}).get("job_match")
-        return {"score": None if value is None else round(value), "why": "" if value is not None else "failed"}
+        value = res.get("score")                     # the resume's own Resume Score, as a single check shows it
+        return {"score": None if value is None else whole(value), "why": "" if value is not None else "failed"}
     text = SO.text_of(res)
     key = (checker, hashlib.sha256(text.encode("utf-8")).hexdigest(),
            hashlib.sha256((job_text or "").strip().encode("utf-8")).hexdigest())
@@ -359,10 +383,12 @@ def run_side(pdf, filename, job, step):
     except Exception as e:                           # a CheckError (not a PDF, no text ...) or anything unexpected
         why = str(e) or type(e).__name__
         cells = {c: {"score": None, "why": "failed", "message": why[:160]} for c in CHECKERS}
+        cells[LAB_MATCH] = {"score": None, "why": "failed"}
         for c in CHECKERS[1:]:
             step(NAMES[c])
         return cells
     cells["lab"] = ask("lab", res, job["text"])
+    cells[LAB_MATCH] = lab_match(res)
     for c in CHECKERS[1:]:
         step(NAMES[c])
         try:
