@@ -198,7 +198,7 @@ def remember_me(who):
 
 def restore_login():
     """-> the admin's name when this browser signed in before and did not sign out, else None."""
-    token = st.session_state.get("admin_token") or P.admin_token()
+    token = st.session_state.get("admin_token") or P.admin_token() or P.url_token()
     if not token:
         return None
     who = store().admin_of_token(token, S.admin_accounts())
@@ -208,23 +208,30 @@ def restore_login():
         return who
     st.session_state.pop("admin_token", None)        # an old token (a signed-out one, a changed password): ask again
     P.clear_admin_token()
+    P.clear_url_token()
     return None
 
 
 def keep_cookie():
-    """Write the sign-in cookie (30 days from now) once per session, in a run that is drawn and stays: the first one
-    after the sign in, or the first one after the cookie brought the admin back (that renews it)."""
+    """Keep this browser signed in, in a run that is drawn and stays: the cookie (30 days from now) and, because a
+    cookie written by a script is not kept by every browser, the same token in the address bar. The cookie is written
+    once per session: the first run after the sign in, or the first one after a token brought the admin back (that
+    renews it)."""
     token = st.session_state.get("admin_token")
-    if token and st.session_state.get("admin_cookie_sent") != token:
+    if not token:
+        return
+    if st.session_state.get("admin_cookie_sent") != token:
         P.set_admin_token(token)
         st.session_state["admin_cookie_sent"] = token
+    P.set_url_token(token)          # the address bar keeps the sign-in when the browser drops the cookie
 
 
 def sign_out():
-    token = st.session_state.pop("admin_token", None) or P.admin_token()
+    token = st.session_state.pop("admin_token", None) or P.admin_token() or P.url_token()
     if token:
         store().forget_token(token)
         P.clear_admin_token()
+    P.clear_url_token()
     for k in ("admin", "result", "open_check", "confirm_delete", "admin_view", "upload_round", "admin_cookie_sent"):
         st.session_state.pop(k, None)
 

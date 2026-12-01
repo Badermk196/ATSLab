@@ -51,3 +51,15 @@ golden_extra/
 *.tar.gz
 # the open-source checker's local install: the image installs the package itself
 vendor/ats-engine/node_modules/
+
+# the Manus session's working folders and the client deliverables: never in an image or a public repo (added 2026-12-01)
+_brief/
+manus-slides/
+research/
+LinkedIn_Plan/
+LinkedIn_Sourcing_List.md
+uaeapply_deep_dive.md
+ATS_Lab_Admin_Playbook.pdf
+Riyaj_ATS_Resume_Report.html
+benchmark_*.png
+benchmark_*.html

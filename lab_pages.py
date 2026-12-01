@@ -182,6 +182,40 @@ def clear_admin_token():
     st.html(_cookie_js("", 0), unsafe_allow_javascript=True)
 
 
+ADMIN_URL_KEY = "k"     # the sign-in token in the address bar (for the browsers that drop the cookie we write)
+
+
+def url_token():
+    """The "stayed signed in" token in the address bar, or None. A cookie written by a script is not kept by every
+    browser (the script is not always run), so the same token is kept in the address bar as well: a refresh (F5), a
+    new tab on the same address or a bookmark then finds it and never asks for the password again. Only our own
+    random hex token is accepted."""
+    try:
+        known = st.query_params.get(ADMIN_URL_KEY)
+    except Exception:
+        known = None
+    if isinstance(known, list):
+        known = known[0] if known else None
+    return known if isinstance(known, str) and re.fullmatch(r"[0-9a-f]{32}", known) else None
+
+
+def set_url_token(token):
+    """Keep the sign-in in the address bar (see url_token). Nothing happens when it is already there."""
+    try:
+        if st.query_params.get(ADMIN_URL_KEY) != token:
+            st.query_params[ADMIN_URL_KEY] = token
+    except Exception:
+        pass
+
+
+def clear_url_token():
+    """Forget the sign-in in the address bar too (Sign out)."""
+    try:
+        del st.query_params[ADMIN_URL_KEY]
+    except Exception:
+        pass
+
+
 def visitor_keys():
     """The keys a User page check is counted under: this browser and this IP address."""
     return [f"browser:{browser_id()}", f"ip:{client_ip()}"]

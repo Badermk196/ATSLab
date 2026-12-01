@@ -14,6 +14,7 @@ os.environ.pop("OPENROUTER_API_KEY", None)
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from streamlit.testing.v1 import AppTest
 
@@ -178,13 +179,15 @@ class TestAdminLogin(Env):
 
 
 class TestStayingSignedInOnThePage(Env):
-    """An admin who signed in stays signed in after a refresh, a new tab or a new window (the cookie brings them back)
-    until they press Sign out, change the password, or 30 days pass."""
-    def page(self, cookie=None):
-        from unittest import mock
+    """An admin who signed in stays signed in after a refresh, a new tab or a new window (the token in the address bar
+    or the cookie brings them back) until they press Sign out, change the password, or 30 days pass."""
+    def page(self, cookie=None, url=None):
         patch = mock.patch.object(A.P, "admin_token", return_value=cookie)
         patch.start()
         self.addCleanup(patch.stop)
+        patch_url = mock.patch.object(A.P, "url_token", return_value=url)
+        patch_url.start()
+        self.addCleanup(patch_url.stop)
         return AppTest.from_function(admin_app, default_timeout=120)
 
     def sign_in(self):
@@ -251,6 +254,48 @@ class TestStayingSignedInOnThePage(Env):
         self.store._run("UPDATE admin_sessions SET expires_at = ?", (old,))
         again = self.page(cookie=token).run()
         self.assertNotIn("admin", again.session_state)
+
+    def test_the_sign_in_is_kept_in_the_address_bar_as_well(self):
+        with mock.patch.object(A.P, "set_url_token") as set_url:
+            at = self.sign_in()
+        self.assertIn(at.session_state["admin_token"], [c.args[0] for c in set_url.call_args_list])
+
+    def test_a_refresh_with_the_token_in_the_address_bar_is_still_signed_in(self):
+        token = self.sign_in().session_state["admin_token"]
+        again = self.page(cookie=None, url=token).run()                  # a browser that drops our cookie
+        self.assertFalse(again.exception, again.exception)
+        self.assertEqual(again.session_state["admin"], "Tester")
+        self.assertNotIn(A.ADMIN_TEXT["login_title"], all_text(again))
+
+    def test_an_unknown_token_in_the_address_bar_is_not_accepted(self):
+        self.sign_in()
+        other = self.page(cookie=None, url="f" * 32).run()               # a made-up token
+        self.assertNotIn("admin", other.session_state)
+        self.assertIn(A.ADMIN_TEXT["login_title"], all_text(other))
+
+    def test_sign_out_clears_the_address_bar_too(self):
+        at = self.sign_in()
+        with mock.patch.object(A.P, "clear_url_token") as clear_url:
+            at.sidebar.button(key="sign_out").click().run()
+        self.assertTrue(clear_url.called)
+        self.assertIn(A.ADMIN_TEXT["login_title"], all_text(at))
+
+
+class TestTheAddressBarToken(unittest.TestCase):
+    """Only our own 32-character hex token is read from the address bar; anything else is ignored."""
+    def read(self, params):
+        with mock.patch.object(A.P.st, "query_params", params):
+            return A.P.url_token()
+
+    def test_a_real_token_is_read(self):
+        self.assertEqual("a" * 32, self.read({A.P.ADMIN_URL_KEY: "a" * 32}))
+
+    def test_anything_else_is_ignored(self):
+        for params in ({A.P.ADMIN_URL_KEY: "short"}, {A.P.ADMIN_URL_KEY: "z" * 32}, {A.P.ADMIN_URL_KEY: ""}, {}):
+            self.assertIsNone(self.read(params), params)
+
+    def test_a_repeated_parameter_takes_the_first(self):
+        self.assertEqual("b" * 32, self.read({A.P.ADMIN_URL_KEY: ["b" * 32, "c" * 32]}))
 
 
 # ---------------------------------------------------------------------------
