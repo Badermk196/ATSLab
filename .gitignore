@@ -65,3 +65,6 @@ ATS_Lab_Admin_Playbook.pdf
 Riyaj_ATS_Resume_Report.html
 benchmark_*.png
 benchmark_*.html
+
+# the end-of-day reports (internal numbers): never in a public repo
+EOD_*.md
