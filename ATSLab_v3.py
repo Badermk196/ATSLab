@@ -1616,7 +1616,7 @@ AI_MIN_VOTES = 2          # ... and a skill is kept only if it is in at least 2 
 AI_RETRIES = 2            # a provider that is busy (429/5xx) or does not answer is asked again this many times
 AI_RETRY_WAIT = 2         # seconds before the next try (2s, then 4s)
 AI_FALLBACK_MODEL = (os.environ.get("ATSLAB_AI_FALLBACK_MODEL")
-                     or "google/gemini-2.5-flash-lite")   # a second model when the first one stays busy
+                     or "google/gemini-3.5-flash-lite")   # a second model when the first one stays busy
 TEMPORARY_STATUS = (429, 500, 502, 503, 504)             # ask again: the provider is busy, not the request wrong
 
 

@@ -1,7 +1,7 @@
 """
 1000Jobs AI reviewer - reads a CV like a recruiter and returns findings (issue, severity, exact quote, why, fix).
 
-- google/gemini-2.5-flash via OpenRouter, temperature 0 (ATSLab_v3.call_ai).
+- google/gemini-3.8-flash via OpenRouter, temperature 0 (ATSLab_v3.call_ai).
 - A finding is kept only if its quote really is in the CV text (spaces, quotes and dashes normalized).
 - type "content": feeds Content Quality in cv_score.py; type "unusual": listed as a possible new problem for a
   human to check (not scored).
@@ -16,7 +16,7 @@ import re
 import ATSLab_v3 as L
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = "google/gemini-2.5-flash"
+MODEL = os.environ.get("ATSLAB_AI_MODEL") or "google/gemini-3.8-flash"
 REVIEW_CACHE = os.path.join(HERE, "cv_reviews")
 REVIEW_PROMPT_VERSION = 8      # 2: today's date; 3: no answered / removal / nitpicks; 4: timeline, no invented
 #                                explanations; 6: only the timeline's conclusion (a full list confused the model);

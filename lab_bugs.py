@@ -32,7 +32,7 @@ import os
 import re
 import time
 
-MODEL = "google/gemini-2.5-flash"
+MODEL = os.environ.get("ATSLAB_AI_MODEL") or "google/gemini-3.8-flash"   # the AI model (OpenRouter)
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT = 90                        # seconds
 MAX_IMAGE_MB = 6                    # a bigger screenshot is refused with a plain message

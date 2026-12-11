@@ -12,6 +12,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ["ATSLAB_AI_REVIEW"] = "0"
 os.environ.pop("OPENROUTER_API_KEY", None)
@@ -65,6 +66,35 @@ def osn():
         _osn["r"] = saved_reviews_only(lambda: D.run_check(data, "rowan.pdf", True, text, cache, cache, job_title=TITLE))
         shutil.rmtree(cache, ignore_errors=True)
     return _osn["r"]
+
+
+# The AI reviewer's own words for the job-title problem on this resume. The wording is fixed here on purpose: the
+# reviewer's output changes when OpenRouter swaps a model (and a saved review is kept under a cache key that contains
+# the model name), so this test checks the Lab's own card, never the model. "Job title mismatch with target role" is
+# the wording the reviewer really returned for this CV on the model used before (google/gemini-2.5-flash).
+AI_TITLE_REVIEW = {"field": "brand design and creative direction", "cached": False, "rejected": [], "findings": [
+    {"issue": "Job title mismatch with target role", "severity": "Major", "type": "content",
+     "quote": "SENIOR BRAND DESIGNER | BRAND STRATEGY | CREATIVE DIRECTION",
+     "why": "The headline names a designer, not the manager role in the posting, so an ATS reads a different job.",
+     "fix": "Put the exact job title from the posting in the headline."}]}
+
+
+def osn_with_review(review):
+    """Rowan's resume against the OSN+ job, with the AI reviewer answering `review` instead of a saved review."""
+    cache = tempfile.mkdtemp()
+    try:
+        with open(JOB, encoding="utf-8") as f:
+            text = f.read()
+        shutil.copy(JOB_KEYWORDS, D.job_file(text, cache)[:-4] + "_keywords_v3.json")
+        with open(CV, "rb") as f:
+            data = f.read()
+
+        def go():
+            with mock.patch.object(R, "review_cv", lambda *a, **k: dict(review)):
+                return D.run_check(data, "rowan.pdf", True, text, cache, cache, job_title=TITLE)
+        return saved_reviews_only(go)
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
 
 
 class TestJobTitleField(unittest.TestCase):
@@ -214,14 +244,14 @@ class TestOneJobTitleCard(unittest.TestCase):
             self.assertFalse(D.is_title_mismatch({"name": n}), n)
 
     def test_the_real_case_has_one_card_for_it(self):
-        r = osn()
+        r = osn_with_review(AI_TITLE_REVIEW)
         cards = D.issue_cards(r)
         names = [c["name"] for c in cards]
         self.assertEqual(names.count("The job title is not near the top"), 1)
         self.assertEqual([n for n in names if D.is_title_mismatch({"name": n})], [])      # no second, AI card
         card = next(c for c in cards if c["key"] == "job_title")
         ai = [i for i in card["issues"] if i.get("ai")]
-        self.assertTrue(ai, "the saved AI review has a job title finding")
+        self.assertTrue(ai, "the AI review's job title finding joins the card")
         self.assertEqual(card["also"], [i["name"] for i in ai])                           # "Also covers: ..."
         self.assertEqual(D.card_part(card), "job_match")
         self.assertEqual(card["tag"], "Important")                                        # the AI finding is Important

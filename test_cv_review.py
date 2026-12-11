@@ -83,7 +83,7 @@ class TestReviewer(Base):
         self.assertTrue(again["cached"])
         with open(R.cache_path(CV, "Logistics Coordinator", cache=self.review_cache), encoding="utf-8") as f:
             saved = json.load(f)
-        self.assertEqual((saved["temperature"], saved["model"]), (0, "google/gemini-2.5-flash"))
+        self.assertEqual((saved["temperature"], saved["model"]), (0, R.MODEL))     # never a stale model name
         R.review_cv(CV + "\nNew line", "Logistics Coordinator", cache=self.review_cache)   # a changed CV: new review
         self.assertEqual(self.fake.calls, 2)
 

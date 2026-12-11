@@ -38,7 +38,10 @@ import cv_review as R
 import cv_vision as VG
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = "google/gemini-2.5-flash"
+# The AI model (OpenRouter). google/gemini-2.5-flash was retired by OpenRouter on 2026-12-11, and the Lab could not
+# read a job at all ("the AI service is busy"). ATSLAB_AI_MODEL changes the model without touching the code, so the
+# next retirement is a one-line setting, not an outage.
+MODEL = os.environ.get("ATSLAB_AI_MODEL") or "google/gemini-3.8-flash"
 # Raise this whenever the result format changes: the dashboard reloads an older loaded copy of this module and
 # recalculates results made by an older version instead of crashing on missing data.
 SCORE_VERSION = "2026-11-09.v1.5"
