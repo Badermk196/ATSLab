@@ -289,6 +289,65 @@ class TestLivePostgres(unittest.TestCase):
                 store.delete_bug(bid)
             self.assertIsNone(store.bug(bid))
 
+    def test_a_dropped_connection_is_replaced_and_the_query_still_answers(self):
+        """The live app sleeps and the server then drops its connection. psycopg only notices on the next
+        statement, so the Lab must ask again on a new connection instead of crashing the page (the admin page
+        crashed like this on 2026-12-14)."""
+        import psycopg
+        with tempfile.TemporaryDirectory() as folder:
+            store = lab_store.Store(folder)
+            con = store._single()
+
+            class Dropped:                       # a connection the server closed: it looks open, then fails
+                closed = False
+                autocommit = True
+
+                def cursor(self):
+                    raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+            con._con = Dropped()
+            rows = store._all("SELECT key, value FROM settings")     # one retry on a NEW connection
+            self.assertIsInstance(rows, list)
+            self.assertNotIsInstance(con._con, Dropped)
+            self.assertIsInstance(store._all("SELECT key, value FROM settings"), list)   # and it keeps answering
+
+    def test_a_broken_transaction_is_started_again_on_a_new_connection(self):
+        """A write transaction whose connection broke saved nothing, so it runs again from the start."""
+        import psycopg
+        with tempfile.TemporaryDirectory() as folder:
+            store = lab_store.Store(folder)
+            store.save_setting("test_atomic", "before", "test")
+            try:
+                runs = []
+
+                def work(con):
+                    runs.append(1)
+                    if len(runs) == 1:
+                        raise psycopg.OperationalError("server closed the connection unexpectedly")
+                    con.execute("UPDATE settings SET value = ? WHERE key = ?", ("after", "test_atomic"))
+                    return "done"
+
+                self.assertEqual(store._atomic(work), "done")
+                self.assertEqual(len(runs), 2)                       # started again from the beginning
+                self.assertEqual(store.saved_settings().get("test_atomic"), "after")
+            finally:
+                store.clear_setting("test_atomic")
+
+    def test_a_wrong_statement_is_never_tried_twice(self):
+        """A SQL error is not a broken connection: it is shown to the caller at once, never retried."""
+        with tempfile.TemporaryDirectory() as folder:
+            store = lab_store.Store(folder)
+            runs = []
+
+            def work(con):
+                runs.append(1)
+                con.execute("SELECT * FROM no_such_table_here")
+                return "never"
+
+            with self.assertRaises(Exception):
+                store._atomic(work)
+            self.assertEqual(len(runs), 1)
+
 
 class TestPostgresOnlyMistakes(unittest.TestCase):
     """SQLite accepts some SQL that Postgres refuses; the tests run on SQLite, so they are guarded here by reading

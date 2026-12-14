@@ -194,6 +194,16 @@ class PgCursor:
         return iter(self.fetchall())
 
 
+def is_broken(exc):
+    """True when the error means the connection to the database is gone (the app slept and the server dropped the
+    idle connection), not that the SQL is wrong. A statement lost that way can be sent again on a new connection."""
+    try:
+        import psycopg
+    except ImportError:
+        return False
+    return isinstance(exc, (psycopg.OperationalError, psycopg.InterfaceError))
+
+
 class PgConnection:
     """A Postgres connection that speaks the same small language as the SQLite one used before, so lab_store.py
     and the pages do not have to know which database is behind them.
@@ -205,9 +215,14 @@ class PgConnection:
     """
 
     def __init__(self, link):
-        import psycopg
-        self._con = psycopg.connect(link, connect_timeout=15)
+        self._link = link
+        self._con = self._open()
         self.is_postgres = True
+        self._in_tx = False          # inside BEGIN ... COMMIT: a broken statement is never sent again here
+
+    def _open(self):
+        import psycopg
+        return psycopg.connect(self._link, connect_timeout=15)
 
     # --- the same small language as sqlite3 ---
     @property
@@ -221,20 +236,38 @@ class PgConnection:
     def execute(self, sql, args=()):
         table = _PRAGMA_TABLE.match(sql)
         if table:                       # SQLite asks the schema with PRAGMA; Postgres keeps it in a view
-            cur = self._con.cursor()
-            cur.execute("SELECT column_name AS name FROM information_schema.columns WHERE table_name = %s",
-                        (table.group(1),))
-            return PgCursor(cur)
+            return self._statement("SELECT column_name AS name FROM information_schema.columns "
+                                   "WHERE table_name = %s", (table.group(1),), False)
         text = pg_sql(sql)
         wanted_id = False
         insert = _INSERT_TABLE.match(text)
         if insert and insert.group(1).lower() in INSERT_RETURNING_ID and "returning" not in text.lower():
             text += " RETURNING id"
             wanted_id = True
+        head = text.lstrip().split(" ", 1)[0].upper()
+        control = head in ("BEGIN", "COMMIT", "ROLLBACK", "END")      # the transactions of Store._atomic
+        if head == "BEGIN":
+            self._in_tx = True
+        elif control:
+            self._in_tx = False
         began = time.perf_counter()
+        try:
+            out = self._statement(text, args, wanted_id)
+        except Exception as e:
+            # The app slept and the server dropped the connection: a statement outside a transaction is sent
+            # again on a new connection. A transaction restarts as a whole (Store._atomic), and a COMMIT is
+            # never repeated (it may already have arrived): those only raise.
+            if self._in_tx or control or not is_broken(e):
+                raise
+            self.force_close()
+            self._con = self._open()
+            out = self._statement(text, args, wanted_id)
+        _timing.add("database", time.perf_counter() - began)
+        return out
+
+    def _statement(self, text, args, wanted_id):
         cur = self._con.cursor()
         cur.execute(text, tuple(args))
-        _timing.add("database", time.perf_counter() - began)
         out = PgCursor(cur)
         if wanted_id:
             row = cur.fetchone()

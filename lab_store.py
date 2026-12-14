@@ -252,22 +252,37 @@ class Store:
 
     def _atomic(self, work):
         """work(con) inside one write transaction (BEGIN IMMEDIATE): a read and the write that depends on it are
-        never split by another check, in this process or another one."""
+        never split by another check, in this process or another one.
+
+        The app sleeps and the server then drops its connection (the admin page crashed like this on 2026-12-14).
+        A transaction whose connection broke saved nothing, so it is started once more on a new connection; a
+        COMMIT that may already have arrived is never repeated."""
         with self._lock:
-            con = self.db()
-            con.isolation_level = None
-            try:
-                con.execute("BEGIN IMMEDIATE")
+            for attempt in range(2):
+                con = self.db()
+                con.isolation_level = None
+                stage = "begin"
                 try:
-                    out = work(con)
-                except BaseException:
-                    con.execute("ROLLBACK")
-                    raise
-                con.execute("COMMIT")
-                return out
-            finally:
-                if not self.postgres:            # a reused connection stays open for the next call
-                    con.close()
+                    con.execute("BEGIN IMMEDIATE")
+                    stage = "work"
+                    try:
+                        out = work(con)
+                    except BaseException:
+                        try:
+                            con.execute("ROLLBACK")
+                        except Exception:
+                            pass                # the connection is gone: there is nothing to roll back
+                        raise
+                    stage = "commit"
+                    con.execute("COMMIT")
+                    return out
+                except Exception as e:
+                    if attempt or stage == "commit" or not lab_db.is_broken(e):
+                        raise
+                    con.force_close()           # the next call opens a new connection
+                finally:
+                    if not self.postgres:        # a reused connection stays open for the next call
+                        con.close()
 
     # --- the free check limit (User page) --------------------------------------------------------------------------
     def reserve_check(self, keys, limit, at=None):
