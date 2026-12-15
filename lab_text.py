@@ -183,6 +183,10 @@ SETTINGS_TEXT = {
                   "Files are deleted after this many days. Scores and reports stay in History."),
     "daily_checks": ("Free checks per day on the user page",
                      "Per person: counted by browser and by IP address, on the server."),
+    "show_all_issues": ("Show every issue on the user page",
+                        "On: the user page lists every issue card, including cards the team is still checking "
+                        "(possible false alarms). Off: only the top 4 issues, and the rest are hidden behind "
+                        "“Get Premium”. Keep on for the one-week trial (2026-12-15 to 2026-12-22)."),
     "review_score": ("Score below", "A check with a lower score is flagged."),
     "review_critical": ("Any Critical issue", "A check with a Critical issue is flagged."),
     "review_contact": ("Missing email or phone", "A check without an email or a phone number is flagged."),

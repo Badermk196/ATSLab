@@ -1416,6 +1416,7 @@ def settings_view(who):
                 values["file_days"] = setting_row("file_days", "number", saved)
             with st.container(key="card-set-daily"):
                 values["daily_checks"] = setting_row("daily_checks", "number", saved)
+                values["show_all_issues"] = setting_row("show_all_issues", "toggle", saved)
             with st.container(key="card-set-rules"):
                 st.markdown(f'<div class="a-h3">{ADMIN_TEXT["rules_title"]}</div><p class="a-sub">'
                             f'{ADMIN_TEXT["rules_sub"]}</p>', unsafe_allow_html=True)

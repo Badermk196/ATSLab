@@ -28,7 +28,7 @@ import user_page as U
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADMINS = '{"Tester": "right-pass-1", "Sara": "other-pass-2"}'
 ENV_KEYS = ("ATSLAB_ADMINS", "ATSLAB_DATA_DIR", "ATSLAB_FILE_DAYS", "ATSLAB_PREMIUM_URL", "ATSLAB_BOOKING_URL",
-            "ATSLAB_COLLECT_LEADS", "ATSLAB_DAILY_CHECKS", "OPENROUTER_API_KEY")
+            "ATSLAB_COLLECT_LEADS", "ATSLAB_DAILY_CHECKS", "ATSLAB_SHOW_ALL_ISSUES", "OPENROUTER_API_KEY")
 _RESULTS = {}
 
 
@@ -495,6 +495,8 @@ class TestUserPage(Env):
         cards = D.issue_cards(r)
         for h in HIDDEN:
             self.assertNotIn(h, text, h)
+        self.assertNotIn("set_aside", text)                     # the team's X: never on the user page
+        self.assertNotIn(D.REPORT_TEXT["set_aside"], text)
         self.assertIsNone(POINTS_RE.search(text), POINTS_RE.search(text))
         for c in cards:
             if c["fix"] and len(c["fix"]) > 25:
@@ -507,7 +509,7 @@ class TestUserPage(Env):
         for with_job in (False, True):
             r = result(with_job)
             cards = D.issue_cards(r)
-            text = U.result_html(r, cards)
+            text = U.result_html(r, cards, show_all=False)      # the "top issues + locked rest" design
             with self.subTest(with_job=with_job):
                 self.assertIn(f">{int(r['score'])}</div>", text)
                 self.assertIn(D.esc(r["label"]), text)
@@ -515,7 +517,7 @@ class TestUserPage(Env):
                     self.assertIn(D.PART_NAMES[p], text)
                 self.assertEqual("job_match" in r["parts"], with_job)
                 self.assertIn("can reach about", text)
-                shown, more = U.shown_issues(cards)
+                shown, more = U.shown_issues(cards, False)
                 self.assertTrue(1 <= len(shown) <= U.MAX_SHOWN)
                 for c in shown:
                     self.assertIn(D.esc(c["name"]), text)
@@ -524,6 +526,26 @@ class TestUserPage(Env):
                 for t in D.IMPROVE_TEXT["why"]:
                     self.assertIn(D.esc(t), U.cta_html())
 
+    def test_the_trial_shows_every_issue(self):
+        """The one-week trial ("show all"): every card is listed - false alarms included - and nothing is
+        hidden behind "Get Premium"."""
+        card = lambda n, p, **k: dict({"name": n, "points": p, "key": n, "tag": "Minor", "why": "W.",
+                                       "issues": [{"part": "readability"}]}, **k)
+        cards = [card("ai one", 50, ai=True), card("a", 2), card("b", 0.0), card("c", 7), card("d", 1)]
+        shown, more = U.shown_issues(cards, True)
+        self.assertEqual((len(shown), more), (5, 0))            # nothing hidden, no "+N more"
+        self.assertEqual([c["name"] for c in shown], ["ai one", "c", "a", "d", "b"])
+        text = U.issues_html(cards, "https://example.com/premium", show_all=True)
+        for c in cards:
+            self.assertIn(D.esc(c["name"]), text)
+        self.assertNotIn(U.USER_TEXT["more"], text)              # no locked "+N more" line
+        self.assertNotIn("u-lock", text)
+        self.assertIn(U.USER_TEXT["issues_to_solve"].format(n=5, s="s"), text)
+        self.assertNotIn("set_aside", text)                     # users can read the cards, never change them
+        os.environ["ATSLAB_SHOW_ALL_ISSUES"] = "1"              # and this is the page's own default
+        shown, more = U.shown_issues(cards)
+        self.assertEqual((len(shown), more), (5, 0))
+
     def test_what_is_never_shown(self):
         for with_job in (False, True):
             with self.subTest(with_job=with_job):
@@ -531,15 +553,15 @@ class TestUserPage(Env):
 
     def test_the_top_four_issues(self):
         card = lambda n, p, **k: dict({"name": n, "points": p, "key": n, "tag": "Minor", "why": "W."}, **k)
-        shown, more = U.shown_issues([card("d", 1), card("a", 10), card("c", 3), card("b", 6), card("e", 0.5)])
+        shown, more = U.shown_issues([card("d", 1), card("a", 10), card("c", 3), card("b", 6), card("e", 0.5)], False)
         self.assertEqual(([c["name"] for c in shown], more), (["a", "b", "c", "d"], 1))  # biggest first, 4 at most
         cards = [card(str(i), 1) for i in range(12)]
-        shown, more = U.shown_issues(cards)
+        shown, more = U.shown_issues(cards, False)
         self.assertEqual((len(shown), more), (U.MAX_SHOWN, 8))
         self.assertEqual(U.MAX_SHOWN, 4)
-        shown, more = U.shown_issues([card("ai", 50, ai=True), card("a", 2), card("b", 2)])
+        shown, more = U.shown_issues([card("ai", 50, ai=True), card("a", 2), card("b", 2)], False)
         self.assertEqual(([c["name"] for c in shown], more), (["a", "b"], 1))            # no AI finding shown
-        shown, _ = U.shown_issues([card("x", 0.0, points_after=4)])
+        shown, _ = U.shown_issues([card("x", 0.0, points_after=4)], False)
         self.assertEqual(len(shown), 1)                                                  # blocked: still named
         self.assertEqual(U.short_why({"why": "First line. Second line."}), "First line.")
 

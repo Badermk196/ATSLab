@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _TYPES = {
     "file_days": (int, 30),
     "daily_checks": (int, 3),
+    "show_all_issues": (bool, True),     # one-week trial: the user page shows every issue card (nothing hidden)
     "review_score": (int, 55),          # "Needs review": a score under this ...
     "review_critical": (bool, False),   # ... or a Critical issue (off: only a low score flags)
     "review_contact": (bool, False),    # ... or no email or no phone (off by default)

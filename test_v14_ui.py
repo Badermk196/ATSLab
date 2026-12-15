@@ -432,11 +432,13 @@ class TestUserPage(Env):
                 self.assertIn(U.USER_TEXT["headline"][r["label"]], text)
                 self.assertIn("can reach about", text)
                 self.assertEqual(D.PART_NAMES["job_match"] in text, with_job)
-                self.assertEqual(len(re.findall(r'class="u-issue"', text)), min(4, len(U.shown_issues(
-                    D.issue_cards(r))[0])))
+                # the page runs with the saved settings: the trial lists every issue card
+                self.assertEqual(len(re.findall(r'class="u-issue"', text)),
+                                 len(U.shown_issues(D.issue_cards(r), True)[0]))
                 self.assertFalse(at.get("download_button"))
 
     def test_the_locked_line_links_to_premium(self):
+        os.environ["ATSLAB_SHOW_ALL_ISSUES"] = "0"               # the old design: the top 4 + the locked rest
         os.environ["ATSLAB_PREMIUM_URL"] = "https://example.com/premium?a=1&b=2"
         at = AppTest.from_function(user_app, default_timeout=200)
         at.session_state["u_result"] = result()

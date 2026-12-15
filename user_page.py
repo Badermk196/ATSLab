@@ -28,9 +28,15 @@ USER_TEXT = T.USER_TEXT
 ARROW = ":material/arrow_forward:"
 
 
-def shown_issues(cards):
-    """The issues to show: the top MAX_SHOWN by what fixing them adds (AI findings are never shown here).
+def shown_issues(cards, show_all=None):
+    """The issues to show. show_all (the "Show every issue" setting, one-week trial) = every card, most
+    useful first. Otherwise the top MAX_SHOWN by what fixing them adds (AI findings are never shown here).
     -> (cards to show, how many more issues were found)."""
+    if show_all is None:
+        show_all = P.setting("show_all_issues")
+    if show_all:
+        gain = lambda c: c["points"] if c["points"] > 0 else (c.get("points_after") or 0.0)
+        return sorted(cards, key=gain, reverse=True), 0
     own = [c for c in cards if not c.get("ai")]
     gain = lambda c: c["points"] if c["points"] > 0 else (c.get("points_after") or 0.0)
     shown = sorted((c for c in own if gain(c) > 0), key=lambda c: -gain(c))[:MAX_SHOWN]
@@ -40,10 +46,18 @@ def shown_issues(cards):
 
 
 def short_why(c):
-    """One short 'why it matters' line: the first sentence of the issue's plain explanation."""
+    """One short 'why it matters' line: the first sentence of the issue's plain explanation.
+    ATS brand names are written as "ATS systems" here (the user page never names a brand)."""
     text = " ".join((c.get("why") or "").split())
     m = re.match(r"(.+?[.!?])(\s|$)", text)
-    return m.group(1) if m else text
+    text = m.group(1) if m else text
+    for brand, generic in (("Strict systems like Workday and Oracle", "The strictest ATS systems"),
+                           ("Greenhouse, Workday and Oracle", "all major ATS systems"),
+                           ("Workday and Oracle", "the strictest ATS systems"),
+                           ("Greenhouse", "modern ATS systems"), ("Workday", "strict ATS systems"),
+                           ("Oracle", "strict ATS systems")):
+        text = text.replace(brand, generic)
+    return text
 
 
 def privacy():
@@ -75,13 +89,15 @@ def score_card_html(r, cards):
             f'<div class="sub">{reach}</div>{job}</div></div>{parts_html(r)}</div>')
 
 
-def issues_html(cards, premium_url="#"):
+def issues_html(cards, premium_url="#", show_all=None):
+    if show_all is None:
+        show_all = P.setting("show_all_issues")
     if not cards:
         return f'<div class="u-h2">{USER_TEXT["top"]}</div><p class="u-h2sub">{USER_TEXT["none"]}</p>'
-    shown, more = shown_issues(cards)
-    own = [c for c in cards if not c.get("ai")]
-    count = (f'<div class="u-count">{USER_TEXT["issues_to_solve"].format(n=len(own), s=T.plural(len(own)))}</div>'
-             if own else "")
+    shown, more = shown_issues(cards, show_all)
+    listed = len(cards) if show_all else len([c for c in cards if not c.get("ai")])
+    count = (f'<div class="u-count">{USER_TEXT["issues_to_solve"].format(n=listed, s=T.plural(listed))}</div>'
+             if listed else "")
     rows = "".join(f'<div class="u-issue"><span class="k">{n}</span><div style="min-width:0"><div class="t">'
                    f'{UI.esc(c["name"])}{UI.tag(D.PART_NAMES.get(D.card_part(c), ""), UI.PART_TONE.get(D.card_part(c), "grey"))}'
                    f'</div><div class="w">{UI.esc(short_why(c))}</div></div></div>' for n, c in enumerate(shown, 1))
@@ -93,10 +109,10 @@ def issues_html(cards, premium_url="#"):
             f'{count}{rows}{lock}')
 
 
-def result_html(r, cards=None, premium_url="#"):
-    """The score card and the top issues, as HTML ("Why 1000Jobs" and its buttons are drawn under it: cta_html)."""
+def result_html(r, cards=None, premium_url="#", show_all=None):
+    """The score card and the issues, as HTML ("Why 1000Jobs" and its buttons are drawn under it: cta_html)."""
     cards = D.issue_cards(r) if cards is None else cards
-    return score_card_html(r, cards) + issues_html(cards, premium_url)
+    return score_card_html(r, cards) + issues_html(cards, premium_url, show_all)
 
 
 def cta_html():
