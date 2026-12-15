@@ -46,18 +46,8 @@ def shown_issues(cards, show_all=None):
 
 
 def short_why(c):
-    """One short 'why it matters' line: the first sentence of the issue's plain explanation.
-    ATS brand names are written as "ATS systems" here (the user page never names a brand)."""
-    text = " ".join((c.get("why") or "").split())
-    m = re.match(r"(.+?[.!?])(\s|$)", text)
-    text = m.group(1) if m else text
-    for brand, generic in (("Strict systems like Workday and Oracle", "The strictest ATS systems"),
-                           ("Greenhouse, Workday and Oracle", "all major ATS systems"),
-                           ("Workday and Oracle", "the strictest ATS systems"),
-                           ("Greenhouse", "modern ATS systems"), ("Workday", "strict ATS systems"),
-                           ("Oracle", "strict ATS systems")):
-        text = text.replace(brand, generic)
-    return text
+    """One short 'why it matters' line - the same line in the downloadable report (D.plain_why)."""
+    return D.plain_why(c)
 
 
 def privacy():

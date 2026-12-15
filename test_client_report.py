@@ -129,7 +129,7 @@ class TestNormalReportUnchanged(unittest.TestCase):
         doc = D.report_document(new)
         for c in D.issue_cards(new):
             self.assertIn(D.esc(c["name"]), doc)
-        self.assertIn("Top issues", doc)
+        self.assertIn("What lowers your score most", doc)                 # the simple user report's heading
         for t in (D.CLIENT_TEXT["report_title"], "Issues in the original resume", "Original resume:"):
             self.assertNotIn(t, doc)
         self.assertNotIn(D.CLIENT_CSS, doc)                             # same page as before, to the byte

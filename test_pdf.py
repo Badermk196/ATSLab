@@ -98,11 +98,12 @@ class TestReportTemplate(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\.(?!\d)", sentence)), 1)   # one sentence (a decimal score has a dot too)
         self.assertNotIn('class="plain"', D.score_html(self.r, self.cards))        # the dashboard page has none
 
-    def test_every_issue_open_and_no_technical_details(self):
-        self.assertEqual(self.doc.count('<details class="iss" open>'), len(self.cards))
-        self.assertNotIn('<details class="iss">', self.doc)
+    def test_every_issue_is_a_simple_line_and_no_technical_details(self):
+        self.assertNotIn("<details", self.doc)                                # simple: one line per issue
+        self.assertEqual(self.doc.count('class="su-iss"'), len(self.cards))
         text = re.sub(r"<[^>]+>", " ", self.doc)
-        for technical in ("What the ATS sees", "Show the full text", "Download", "Details"):
+        for technical in ("What the ATS reads now", "Why it hurts", "How to fix it", "After the fix",
+                          "What the ATS sees", "Show the full text", "Download", "Details"):
             self.assertNotIn(technical, text)
 
     def test_same_fonts_and_colors_as_the_dashboard(self):
@@ -171,8 +172,8 @@ class TestRealPdf(unittest.TestCase):
         flat = re.sub(r"\s+", " ", " ".join(w["text"] for _, _, words in self.pages() for w in words))
         for c in self.cards:
             self.assertIn(" ".join(c["name"].split()[:3]), flat, c["name"])
-        for t in ("Why it hurts", "How to fix it"):
-            self.assertGreaterEqual(flat.count(t), len(self.cards))
+        for t in ("Why it hurts", "How to fix it", "What the ATS reads now"):     # the detail stays on the admin page
+            self.assertNotIn(t, flat)
 
     def test_the_header_is_on_the_first_page_with_the_score_text(self):
         words = " ".join(w["text"] for w in self.pages()[0][2])

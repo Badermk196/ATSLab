@@ -31,6 +31,7 @@ import cv_layout as Y
 import cv_review as R
 import cv_score as C
 import lab_reuse
+import lab_text as LT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = C.MODEL
@@ -2252,14 +2253,111 @@ def report_body(r, cards, all_open=False):
             + issues_html(r, cards, all_open) + skills_html(r) + improve_html(cards) + "</div>")
 
 
+# ---------------------------------------------------------------------------
+# The downloadable report for USERS: simple - the score, the part scores and one short line per issue (the same
+# cards as the user page), then what 1000Jobs fixes. The detailed sections ("What the ATS reads now", "Why it
+# hurts", "How to fix it") stay on the admin page.
+# ---------------------------------------------------------------------------
+SIMPLE_CSS = """
+.su-parts .ph {margin: 10px 0 2px}
+.su-iss {display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid #e2e8f0;
+         break-inside: avoid}
+.su-iss:first-of-type {border-top: 0}
+.su-iss .su-n {flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; background: #e2e8f0;
+               color: #334155; font-size: 13px; font-weight: 800; text-align: center; line-height: 26px}
+.su-iss .su-n.critical {background: #fee2e2; color: #991b1b}
+.su-iss .su-n.important {background: #fef3c7; color: #92400e}
+.su-iss .su-n.minor {background: #e0f2fe; color: #075985}
+.su-iss .su-t {font-size: 14px; font-weight: 700; color: #0f172a}
+.su-iss .su-m {font-size: 12px; color: #64748b; margin-top: 2px}
+.su-iss .su-w {font-size: 13px; color: #334155; margin-top: 4px}
+.su-count {font-size: 13px; font-weight: 700; color: #334155; margin: 0 0 4px}
+.su-links {margin: 14px 0 6px}
+.su-links a {color: #2563eb; font-weight: 700; text-decoration: none; margin-right: 18px}
+"""
+
+
+def plain_why(c):
+    """One short 'why it matters' line for users: the first sentence of the issue's plain explanation. ATS brand
+    names are written as "ATS systems" (user-facing pages never name a brand)."""
+    text = " ".join((c.get("why") or "").split())
+    m = re.match(r"(.+?[.!?])(\s|$)", text)
+    text = m.group(1) if m else text
+    for brand, generic in (("Strict systems like Workday and Oracle", "The strictest ATS systems"),
+                           ("Greenhouse, Workday and Oracle", "all major ATS systems"),
+                           ("Workday and Oracle", "the strictest ATS systems"),
+                           ("Greenhouse", "modern ATS systems"), ("Workday", "strict ATS systems"),
+                           ("Oracle", "strict ATS systems")):
+        text = text.replace(brand, generic)
+    return text
+
+
+def simple_parts_html(r):
+    """The part scores as plain rows (name, number, bar) - no detail under them."""
+    rows = "".join(f'<div class="ph"><span class="n">{PART_NAMES[p]}</span>'
+                   f'<span class="v" style="color:{color_for(v)}">{fmt(v)}</span></div>'
+                   f'<div class="bar"><i style="width:{max(2, v):.0f}%;background:{color_for(v)}"></i></div>'
+                   for p, v in ((p, r["parts"][p]) for p in PART_NAMES if p in r["parts"]))
+    return f'<div class="card su-parts">{rows}</div>'
+
+
+def simple_issues_html(cards):
+    """One simple card per issue, like the user page: number, name, tag and a short 'why' line."""
+    if not cards:
+        return f'<h2>{esc(LT.USER_TEXT["top"])}</h2><div class="sub">{REPORT_TEXT["no_issues"]}</div>'
+    rows = ""
+    for n, c in enumerate(cards, 1):
+        meta = " · ".join(t for t in (c["tag"], PART_NAMES.get(card_part(c), "")) if t)
+        rows += (f'<div class="su-iss"><span class="su-n {esc(c["tag"].lower())}">{n}</span>'
+                 f'<div style="min-width:0"><div class="su-t">{esc(c["name"])}</div>'
+                 f'<div class="su-m">{esc(meta)}</div><div class="su-w">{esc(plain_why(c))}</div></div></div>')
+    count = LT.USER_TEXT["issues_to_solve"].format(n=len(cards), s=LT.plural(len(cards)))
+    return (f'<h2>{esc(LT.USER_TEXT["top"])}</h2><div class="sub">{esc(LT.USER_TEXT["top_sub"])}</div>'
+            f'<div class="su-count">{esc(count)}</div><div class="card">{rows}</div>')
+
+
+def footer_html():
+    """The links and the privacy note under the report (the saved Settings decide where the links go)."""
+    def setting(key, default):
+        try:
+            import lab_pages as P
+            return P.setting(key) or default
+        except Exception:
+            return default
+    links = "".join(f'<a href="{esc(url)}">{esc(text)}</a>' for text, url in (
+        (LT.USER_TEXT["premium"], setting("premium_url", "https://1000jobs.club")),
+        (LT.USER_TEXT["session"], setting("booking_url", "https://1000jobs.club")),
+        (LT.USER_TEXT["go_site"], setting("site_url", "https://1000jobs.club"))))
+    return (f'<div class="su-links">{links}</div><div class="sub">'
+            f'{esc(LT.USER_TEXT["privacy"].format(days=setting("file_days", 30)))}</div>')
+
+
+def user_report_body(r, cards):
+    """The body of the downloadable user report: header, score, part scores, one line per issue, what 1000Jobs
+    fixes, the links and the privacy note."""
+    s = report_summary(r, cards)
+    reach = (LT.USER_TEXT["reach"].format(after=fmt_score(s["after"])) if s["n_fix"] and s["after"] > s["now"]
+             else LT.USER_TEXT["reach_none"])
+    bg, fg = LABEL_COLORS.get(r["label"], ("#f1f5f9", "#334155"))
+    score = (f'<div class="card"><div class="score"><div class="ring">{gauge(r["score"], 170)}'
+             f'<div class="of">{REPORT_TEXT["out_of"]}</div></div><div class="sbody">'
+             f'<span class="lbl" style="background:{bg};color:{fg}">{esc(r["label"])}</span>'
+             f'<div class="big">{esc(reach)}</div><div class="plain">'
+             f'{REPORT_TEXT["plain_job" if r["mode"] == "job" else "plain"].format(score=fmt_score(r["score"]))}'
+             f'</div></div></div></div>')
+    return ('<div class="rp">' + header_html(r) + versions_html(r) + score + simple_parts_html(r)
+            + simple_issues_html(cards) + improve_html(cards) + footer_html() + "</div>")
+
+
 def report_document(r, cards=None):
-    """The downloadable report: one HTML file, every issue open, made to print on A4 without cut or overlapping text."""
+    """The downloadable report: one HTML file for the user - simple (one line per issue, no detail sections) -
+    made to print on A4 without cut or overlapping text. The detailed report stays on the admin page."""
     cards = issue_cards(r) if cards is None else cards
     title = esc(f"Resume report - {r['cv']}")
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width, initial-scale=1"><title>{title}</title><link rel="stylesheet" '
-            f'href="{FONT_URL}"><style>{REPORT_CSS}{PRINT_CSS}'
-            f'</style></head><body>{report_body(r, cards, all_open=True)}</body></html>')
+            f'href="{FONT_URL}"><style>{REPORT_CSS}{PRINT_CSS}{SIMPLE_CSS}'
+            f'</style></head><body>{user_report_body(r, cards)}</body></html>')
 
 
 # ---------------------------------------------------------------------------

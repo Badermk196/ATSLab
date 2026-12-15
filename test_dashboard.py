@@ -572,10 +572,18 @@ class TestReport(unittest.TestCase):
             self.assertTrue(D.looks_like_name(good), good)
 
     def test_downloadable_report(self):
+        """The downloadable report for users is simple: every issue is one card with a short why line - the
+        detailed sections ("What the ATS reads now", "Why it hurts", "How to fix it") stay on the admin page."""
         doc = D.report_document(self.r, self.cards)
         self.assertTrue(doc.startswith("<!doctype html>"))
-        self.assertEqual(doc.count('<details class="iss" open>'), len(self.cards))   # every issue open
-        self.assertIn('<details class="more" open>', doc)
+        self.assertNotIn("<details", doc)                                     # simple: nothing to open
+        self.assertEqual(doc.count('class="su-iss"'), len(self.cards))        # one line per issue
+        for c in self.cards:
+            self.assertIn(D.esc(c["name"]), doc)                              # every issue listed
+            self.assertIn(D.esc(D.plain_why(c)), doc)                         # with its one-line why
+        for t in (D.REPORT_TEXT["how_fix"], D.REPORT_TEXT["why_hurts"], D.REPORT_TEXT["now_ats"],
+                  D.REPORT_TEXT["after_fix"]):
+            self.assertNotIn(t, doc)                                          # detail only on the admin page
         for t in ("@media print", "break-inside: avoid", "@page"):
             self.assertIn(t, doc)
         self.assertNotIn("position: fixed", doc)

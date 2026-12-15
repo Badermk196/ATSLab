@@ -391,6 +391,7 @@ class TestHistory(Env):
         full = self.store.get(cid)
         self.assertIn(D.REPORT_TEXT["how_fix"], full["report_body"])                    # the full report, for the team
         self.assertTrue(full["report_doc"].startswith("<!doctype html>"))
+        self.assertNotIn(D.REPORT_TEXT["how_fix"], full["report_doc"])                  # the download: the simple report
         self.assertEqual(self.store.file_of(cid), T.cv_bytes())
         self.assertEqual([i["name"] for i in full["issues"]], [c["name"] for c in D.issue_cards(r)])
 
