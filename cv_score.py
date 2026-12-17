@@ -2138,6 +2138,15 @@ def resume_signs(doc):
     return signs
 
 
+def looks_like_resume(doc):
+    """Is this file really a resume? One sign alone is not enough (an unrelated document can carry an email
+    footer or a date range). A resume section (experience or education) means it is a resume - real resumes can
+    miss job dates (bug B11) and a phone with a +code - and without a section it needs job dates and contact
+    details together."""
+    signs = resume_signs(doc)
+    return "section" in signs or len(signs) >= 2
+
+
 LATIN_RE = re.compile(r"[A-Za-zÀ-ɏḀ-ỿ]")
 MIN_LATIN = 0.5                # under half of the letters in the Latin alphabet (Arabic, Cyrillic, Chinese ...)
 MIN_LETTERS = 50               # too little text to judge the language

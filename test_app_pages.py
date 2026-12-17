@@ -114,7 +114,10 @@ def admin_app():
 class TestAdminLogin(Env):
     def test_right_and_wrong_passwords(self):
         self.assertEqual(S.check_login("Tester", "right-pass-1"), "Tester")
-        self.assertEqual(S.check_login(" tester ", "right-pass-1"), "Tester")           # the name: any case
+        self.assertEqual(S.check_login(" Tester ", "right-pass-1"), "Tester")           # spaces around: fine
+        self.assertIsNone(S.check_login(" tester ", "right-pass-1"))                    # the name: exactly as written
+        self.assertIsNone(S.check_login("TESTER", "right-pass-1"))                      # ALL CAPS is not accepted
+        self.assertIsNone(S.check_login("tEsTeR", "right-pass-1"))                      # mixed capitals either
         self.assertEqual(S.check_login("Sara", "other-pass-2"), "Sara")                  # several accounts
         self.assertIsNone(S.check_login("Tester", "other-pass-2"))                       # another admin's password
         self.assertIsNone(S.check_login("Tester", "RIGHT-PASS-1"))                       # the password: exact
@@ -131,7 +134,8 @@ class TestAdminLogin(Env):
             self.assertEqual(S.admin_accounts(), {})
             self.assertIsNone(S.check_login("", ""))
             S._secrets = lambda: {"admins": {"Lina": "from-secrets"}}
-            self.assertEqual(S.check_login("lina", "from-secrets"), "Lina")
+            self.assertEqual(S.check_login("Lina", "from-secrets"), "Lina")
+            self.assertIsNone(S.check_login("lina", "from-secrets"))
         finally:
             S._secrets = real
 

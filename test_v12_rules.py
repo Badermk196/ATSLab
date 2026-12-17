@@ -418,6 +418,43 @@ class TestMessages(Files):
         self.assertEqual(C.resume_signs({"modern": iban, "strict": "",
                                          "rows": [{"text": iban, "cells": [iban], "page": 0}]}), [])
 
+    def test_one_sign_alone_is_not_a_resume(self):
+        """An unrelated document can carry an email footer, a date range or the word "Education":
+        one sign alone is not enough to score it as a resume (for every document, not one example)."""
+        letterhead = ["Bright Office Supplies FZE", "Phone: +971 4 123 4567   info@brightoffice.ae",
+                      "We deliver office supplies across the UAE and keep your team stocked with the basics.",
+                      "Our warehouse crews handle orders of any size, with next-day delivery in most emirates."]
+        self.assert_message(open(self.pdf("letterhead.pdf", letterhead), "rb").read(),
+                            "letterhead.pdf", "not_resume")
+        schedule = ["Warehouse shift plan for the peak season",
+                    "The morning crew covers receiving, the evening crew covers packing and the night crew",
+                    "covers the late trucks. Plan 2023 - 2025 showed the same shape every quarter.",
+                    "Swap shifts only with the supervisor's written approval and the standard break rules."]
+        self.assert_message(open(self.pdf("schedule.pdf", schedule), "rb").read(), "schedule.pdf", "not_resume")
+        brochure = ["Our education programmes", "Education for every stage of life, from early years to adult",
+                    "learning, with workshops, short courses and evening classes across the country.",
+                    "Ask our team about the next intake and the fees for each programme of study."]
+        self.assert_message(open(self.pdf("brochure.pdf", brochure), "rb").read(), "brochure.pdf", "not_resume")
+
+    def test_a_resume_without_headings_is_still_scored(self):
+        """Dates and contact details together are enough: a plain resume with no section headings is a resume."""
+        r = self.check(self.pdf("noheadings.pdf", ["Omar Haddad", "Logistics Coordinator",
+                                                   "omar.haddad@mail.com | +971 50 765 4321 | Dubai, UAE",
+                                                   "Freight Coordinator | Gulf Freight LLC | Jan 2020 - Present",
+                                                   "- Coordinated weekly shipments across five GCC markets."]))
+        self.assertTrue(D.is_current(r))
+
+    def test_a_resume_with_a_section_but_no_dates_is_still_scored(self):
+        """A real resume can miss job dates (bug B11) and carry a phone without a +code:
+        a resume section means it is a resume - it must never be refused as 'not a resume'."""
+        r = self.check(self.pdf("nodates.pdf", ["MOHAMMAD HUSSAIN", "Civil Engineering Graduate",
+                                                "0501900581 | Sharjah, UAE", "PROFESSIONAL EXPERIENCE",
+                                                "Civil Engineering Intern", "ALEC Contracting, Ras Al Khaimah, UAE",
+                                                "Completed an 8-week rotational internship within a major project",
+                                                "environment and supported site coordination, quality inspections",
+                                                "and technical documentation across office and site teams."]))
+        self.assertTrue(D.is_current(r))
+
     def test_a_resume_is_still_scored(self):
         r = self.check(self.pdf("resume.pdf", resume_lines([("Logistics Coordinator", "Gulf Freight LLC",
                                                              "Jan 2020 - Present")])))

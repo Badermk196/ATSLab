@@ -103,12 +103,13 @@ def admin_accounts():
 
 
 def check_login(name, password):
-    """The admin's name as written in the accounts when name and password are right, else None."""
+    """The admin's name exactly as written in the accounts (the capitals matter) when name and password are
+    right, else None. Wrong capitals in the name or the password are not accepted."""
     name, password = (name or "").strip(), password or ""
     found = None
     for who, pw in admin_accounts().items():
         same = hmac.compare_digest(pw.encode("utf-8"), password.encode("utf-8"))   # always compared: same time
-        if who.lower() == name.lower() and same and password:
+        if who == name and same and password:
             found = who
     return found
 

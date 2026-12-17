@@ -623,7 +623,7 @@ def run_check(pdf_bytes, filename, with_job, text, cache=None, role_cache=None, 
                 raise CheckError(CHECK_TEXT["no_text"].format(name=filename))
             if C.not_english(doc["modern"]):        # checked before the score (and before any AI call)
                 raise CheckError(CHECK_TEXT["not_english"])
-            if not C.resume_signs(doc):
+            if not C.looks_like_resume(doc):        # an unrelated document gets a message, never a score
                 raise CheckError(CHECK_TEXT["not_resume"])
             try:
                 review = AI_REVIEW and bool(os.environ.get("OPENROUTER_API_KEY"))
