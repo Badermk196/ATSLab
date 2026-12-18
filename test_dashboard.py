@@ -789,7 +789,9 @@ class TestFixesOnRealResumes(unittest.TestCase):
             if key in self.r:
                 t11 = self.r[key]["structure_checks"]["T11"]
                 self.assertIn("Senior / Media Manager", " ".join(t11["evidence"]))
-                self.assertEqual(self.r[key]["structure_checks"]["T10"]["score"], 0)   # UAE, no visa / notice line
+                t10 = self.r[key]["structure_checks"]["T10"]
+                self.assertLess(t10["rule_score"], 1)          # UAE, no visa / notice line: the rule still fires
+                self.assertTrue(t10.get("moved_to_verify"))    # ... but it costs nothing, held for the team
         for key, r in self.each():
             self.assertEqual(r["content_checks"]["C16"]["score"], 1, key)   # no false alarm on these four
 

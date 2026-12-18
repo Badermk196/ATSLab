@@ -193,6 +193,9 @@ SETTINGS_TEXT = {
     "premium_url": ("“Get Premium” link", ""),
     "booking_url": ("“Book a resume session” link", ""),
     "site_url": ("“Go to 1000Jobs” link", ""),
+    "whatsapp_url": ("“Chat on WhatsApp” link",
+                     "The WhatsApp button on the user page opens this chat. Leave empty to hide the button. "
+                     "Use https://wa.me/971501234567 (country code, no +)."),
     "collect_leads": ("Ask for name and email first",
                       "On the user page, people enter their name and email before they see the result."),
     "second_matcher": ("Resume Matcher card",
@@ -366,6 +369,15 @@ USER_TEXT = {
     "job": "Add a job · optional", "job_add": "Add",
     "job_title": "Job title", "job_title_hint": "e.g. Brand Marketing Manager",
     "job_text": "Job description", "job_text_hint": "Paste the full job description here",
+    # the marketing consent (UAE law, text confirmed by Bader 2026-12-18). Shown as a required checkbox on
+    # upload; every tick is recorded with the date, time and the contact details on the resume (lab_store).
+    "consent": 'Yes, I consent to receive marketing communications. I agree that you may collect and use the '
+               'contact details I have provided to send me offers, promotions, and updates via WhatsApp and '
+               'email, in accordance with your Privacy Policy and applicable UAE data protection laws. I '
+               'understand that I may withdraw my consent at any time by clicking "unsubscribe" in any email '
+               'or replying "STOP" on WhatsApp.',
+    "consent_needed": "Please tick the consent box to check your resume.",
+    "whatsapp": "Chat with us on WhatsApp",
     "check": "Check my resume", "new": "Check another resume",
     "checking": "Checking your resume… this usually takes under a minute",
     "limit": "You are out of limit. Go premium to try it again.",

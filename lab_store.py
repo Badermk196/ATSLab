@@ -32,6 +32,7 @@ DEFAULT_RULES = {"score": REVIEW_SCORE, "critical": False, "contact": False}
 USER = "user"                     # who checked it, for a check made on the User page
 BENCHMARK = "Benchmark"            # the History label of a saved benchmark (lab_benchmark.py); its data is in `parts`
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+CONSENT_VERSION = "2026-12-18.v1"   # the marketing-consent text version (lab_text.USER_TEXT["consent"])
 READ_TTL = 20                    # seconds a kept read (settings, history rows, new-bug count) stays valid; any write here drops it
 CLEAN_EVERY = 600                 # seconds: cleanup_files() runs at most this often per store (see maybe_cleanup)
 
@@ -134,6 +135,14 @@ CREATE TABLE IF NOT EXISTS bugs (
   fixed_ok INTEGER NOT NULL DEFAULT 0,
   golden_added INTEGER NOT NULL DEFAULT 0,
   reference_passed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS consents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  check_id INTEGER,
+  email TEXT,
+  phone TEXT,
+  version TEXT NOT NULL
 );
 """
 KEEP_COUNT_DAYS = 7               # daily check counts older than this are deleted
@@ -411,6 +420,24 @@ class Store:
 
     def set_lead(self, cid, name, email):
         self._run("UPDATE checks SET lead_name = ?, lead_email = ? WHERE id = ?", (name, email, cid))
+
+    def record_consent(self, check_id=None, email="", phone="", version=CONSENT_VERSION, when=None):
+        """Marketing consent given on the user page (UAE law): kept as legal proof - when it was given, which
+        consent text was shown (`version`) and the contact details found on the resume. It is never part of a
+        score or a report. -> the new row id."""
+        at = (when or now()).strftime(TIME_FORMAT)
+        con = self.db()
+        try:
+            with con:
+                return con.execute("INSERT INTO consents (at, check_id, email, phone, version) "
+                                   "VALUES (?, ?, ?, ?, ?)",
+                                   (at, check_id, email or "", phone or "", version)).lastrowid
+        finally:
+            con.close()
+
+    def consents(self, limit=500):
+        """The saved consent records, newest first (for the team)."""
+        return self._all("SELECT * FROM consents ORDER BY id DESC LIMIT ?", (limit,))
 
     def file_of(self, cid):
         """The kept resume file's bytes, or None (deleted after `file_days`, or never kept)."""

@@ -515,8 +515,14 @@ class TestRules(Base):
     def test_uae_details(self):
         self.assertEqual(self.score(polished_cv())["structure_checks"]["T10"]["score"], 1)
         line = "ADDITIONAL INFORMATION\nVisa: UAE residence visa | UAE driving licence | Notice period: 30 days\n"
-        r, c, card = TestStandard.check(self, changed(line, ""), "T10", "structure_checks")
-        self.assertEqual(card["severity"], "Minor")
+        # 2026-12-18: the rule still fires, but the card is held for the team and costs nothing
+        r = self.score(changed(line, ""))
+        t10 = r["structure_checks"]["T10"]
+        self.assertLess(t10["rule_score"], 1)
+        self.assertEqual(t10["score"], 1.0)
+        self.assertNotIn("T10", [i["id"] for i in r["issues"]])
+        self.assertIn("T10", [v["id"] for v in r["to_verify"]])
+        self.assertEqual(C.rule_severity("T10", {}, {}), "Minor")
         abroad = polished_cv()["modern"].replace(line, "").replace("+971 50 123 4567", "+44 7700 900123") \
             .replace("Dubai, UAE", "London, UK").replace("UAE", "UK").replace("Dubai", "London")
         self.assertEqual(self.score(fake_doc(abroad))["structure_checks"]["T10"]["score"], 1)   # not a UAE resume

@@ -697,7 +697,7 @@ def css(*parts, extra="", choice=None):
     """The page's <style>: Inter, the palette (the visitor's choice first, then the app's own theme), the base rules,
     the page's own rules, `extra`, and last the ring number's colour."""
     return (f'<style>@import url("{FONT_URL}");' + PALETTE + theme_css(choice) + BASE
-            + "".join(parts) + extra + ring_css(choice or _kind_for_ring()) + "</style>")
+            + "".join(parts) + extra + FLOATING + ring_css(choice or _kind_for_ring()) + "</style>")
 
 
 def _kind_for_ring():
@@ -794,3 +794,10 @@ def empty(icon, title, sub=""):
 
 def page_title(title, sub=""):
     return f'<div class="a-title">{esc(title)}</div>' + (f'<p class="a-title-sub">{esc(sub)}</p>' if sub else "")
+FLOATING = """
+.u-wa {position: fixed; right: 18px; bottom: 18px; z-index: 60; background: #25D366; color: #ffffff;
+  padding: 10px 16px; border-radius: 999px; font-weight: 600; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.25);}
+.u-wa:hover {filter: brightness(1.06);}
+"""
+

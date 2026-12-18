@@ -32,6 +32,10 @@ class TestPageCap(Files):
     def issue(self, r, iid):
         return next((i for i in r["issues"] if i["id"] == iid), None)
 
+    def held(self, r, iid):
+        """A finding held for the team (to_verify): kept for the admin page, never shown to the user."""
+        return next((v for v in r.get("to_verify") or [] if v["id"] == iid), None)
+
     def test_the_cap_on_the_total(self):
         cc = {"C1": {"bullets": 5, "quant_share": 1.0}}
         parts = {"readability": 100.0, "content": 100.0, "structure": 100.0}
@@ -47,10 +51,10 @@ class TestPageCap(Files):
         self.assertEqual(r["layout_limits"]["pages_cap"], C.CAP_PAGES)
         self.assertLessEqual(r["score"], C.CAP_PAGES)
         self.assertIn(CAP_TEXT, r["gates"])
-        d11 = self.issue(r, "D11")
-        self.assertEqual(d11["severity"], "Major")
-        self.assertGreater(r["score"] + d11["points"], C.CAP_PAGES)        # the card shows what the cap costs
-        self.assertGreaterEqual(r["_score_with"](["D11"]), r["score"])    # fixing it never lowers the score
+        # 2026-12-18: the D11 card is held for the team (no user card, no points); the cap stays exactly as it was
+        self.assertEqual(C.rule_severity("D11", design=r["layout"]["findings"]), "Major")
+        self.assertIsNone(self.issue(r, "D11"))
+        self.assertIsNotNone(self.held(r, "D11"))
 
     def test_four_pages_for_under_three_years_is_capped(self):
         r = self.check(self.pdf("p4_of_1.pdf", resume_lines(TWO_YEARS, pages=4)))      # 4 pages, limit 1
@@ -61,13 +65,13 @@ class TestPageCap(Files):
         for pages in (2, 3):                                                            # 2 and 3 times the limit
             with self.subTest(pages=pages):
                 r = self.check(self.pdf(f"p{pages}_of_1.pdf", resume_lines(TWO_YEARS, pages=pages)))
-                self.assertIsNotNone(self.issue(r, "D11"))
+                self.assertIsNotNone(self.held(r, "D11"))
                 self.assertIsNone(r["layout_limits"]["pages_cap"])
                 self.assertFalse(any("page limit" in g for g in r["gates"]))
 
     def test_under_three_times_is_not_capped(self):
         r = self.check(self.pdf("p8_of_3.pdf", resume_lines(TEN_YEARS, pages=8)))       # 8 pages, limit 3
-        self.assertIsNotNone(self.issue(r, "D11"))
+        self.assertIsNotNone(self.held(r, "D11"))
         self.assertIsNone(r["layout_limits"]["pages_cap"])
 
     def test_within_the_limit_is_not_capped(self):

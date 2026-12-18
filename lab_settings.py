@@ -35,6 +35,7 @@ _TYPES = {
     "premium_url": (str, "https://1000jobs.club"),
     "booking_url": (str, "https://1000jobs.club"),
     "site_url": (str, "https://1000jobs.club"),
+    "whatsapp_url": (str, ""),            # the "Chat on WhatsApp" button on the user page; empty = no button
     "collect_leads": (bool, False),
     "second_matcher": (bool, True),     # the Admin page's "Second opinion" cards ...
     "second_checker2": (bool, False),   # ... ATS Checker 2: replaced by VeriWorkly on the page (off; the code stays)
@@ -128,7 +129,7 @@ def parse(key, value):
             raise ValueError(f"must be {low} to {high}")
         return n
     text = str(value).strip()
-    if key.endswith("_url") and not re.match(r"https?://[^\s<>\"']+$", text):
+    if key.endswith("_url") and text and not re.match(r"https?://[^\s<>\"']+$", text):
         raise ValueError("a link must start with http:// or https://")     # never 'javascript:' on the user page
     return text
 

@@ -24,8 +24,18 @@ import lab_ui as UI
 
 MAX_SHOWN = 4                   # issues shown: the top 4 (the rest are counted in "+N more issues found")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL_ANY_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")           # the email on the resume (consent record)
+PHONE_ANY_RE = re.compile(r"(?:\+|00)\d[\d\s.-]{6,14}\d|\b0\d[\d\s.-]{6,12}\d\b")
 USER_TEXT = T.USER_TEXT
 ARROW = ":material/arrow_forward:"
+USER_HIDDEN_CARDS = {"uae_details", "pages"}    # kept for the team only, never on the user page (2026-12-18)
+
+
+def user_cards(cards):
+    """The cards the user sees. The two false alarms - "visa status, driving licence or notice period" and
+    "too many pages for your experience" - are never shown here (2026-12-18): the Lab holds them for the team
+    on the admin page as "To verify by the team" instead."""
+    return [c for c in cards if c.get("key") not in USER_HIDDEN_CARDS]
 
 
 def shown_issues(cards, show_all=None):
@@ -101,7 +111,7 @@ def issues_html(cards, premium_url="#", show_all=None):
 
 def result_html(r, cards=None, premium_url="#", show_all=None):
     """The score card and the issues, as HTML ("Why 1000Jobs" and its buttons are drawn under it: cta_html)."""
-    cards = D.issue_cards(r) if cards is None else cards
+    cards = user_cards(D.issue_cards(r)) if cards is None else cards
     return score_card_html(r, cards) + issues_html(cards, premium_url, show_all)
 
 
@@ -158,12 +168,14 @@ def upload_card():
         title = st.text_input(USER_TEXT["job_title"], placeholder=USER_TEXT["job_title_hint"], key=f"u_title_{n}")
         text = st.text_area(USER_TEXT["job_text"], height=160, placeholder=USER_TEXT["job_text_hint"],
                             key=f"u_job_{n}")
+    consent = st.checkbox(USER_TEXT["consent"], key=f"u_consent_{n}")
     clicked = st.button(USER_TEXT["check"], type="primary", width="stretch", key="u_check", icon=ARROW,
                         icon_position="right")
     st.markdown(f'<div class="u-privacy">&#128274; {UI.esc(privacy())}</div>', unsafe_allow_html=True)
     if clicked:
         return {"pdf": upload.getvalue() if upload else b"", "name": upload.name if upload else "",
-                "title": " ".join((title or "").split()), "text": (text or "").strip()}
+                "title": " ".join((title or "").split()), "text": (text or "").strip(),
+                "consent": bool(consent)}
     return None
 
 
@@ -188,6 +200,8 @@ def check(inputs):
         return st.error(USER_TEXT["need_title"])
     if not inputs["pdf"] and not inputs["name"]:
         return st.error(D.CHECK_TEXT["no_file"])
+    if not inputs.get("consent"):
+        return st.error(USER_TEXT["consent_needed"])         # consent is required: nothing is counted or run
     keys, limit = P.visitor_keys(), P.setting("daily_checks")
     if not P.store().reserve_check(keys, limit):
         st.error(USER_TEXT["limit"].format(n=limit))
@@ -215,6 +229,15 @@ def check(inputs):
         st.session_state["u_check_id"] = P.store().add_check(H.record_of(r, H.USER, inputs["title"]), inputs["pdf"])
     except Exception:                           # the history must never stop the user from seeing the result
         st.session_state["u_check_id"] = None
+    try:
+        # the marketing consent (UAE law): recorded with the contact details found on the resume and the
+        # consent-text version. Best effort: a missing record must never stop the user from seeing the result.
+        text = (r.get("_doc") or {}).get("modern") or ""
+        mail, tel = EMAIL_ANY_RE.search(text), PHONE_ANY_RE.search(text)
+        P.store().record_consent(st.session_state.get("u_check_id"),
+                                 mail.group(0) if mail else "", tel.group(0).strip() if tel else "")
+    except Exception:
+        pass
     st.rerun()
 
 
@@ -247,6 +270,18 @@ def premium_buttons(prefix="lim", stacked=False):
     b.link_button(USER_TEXT["session"], P.setting("booking_url"), width="stretch", key=f"{prefix}_session")
 
 
+def whatsapp_button():
+    """The floating "Chat with us on WhatsApp" button (bottom right). Hidden until the team saves the chat
+    link in Settings on the admin page (the `whatsapp_url` setting)."""
+    url = P.setting("whatsapp_url")
+    if not url:
+        return
+    st.markdown(
+        f'<a class="u-wa" href="{UI.esc(url)}" target="_blank" rel="noopener">💬 '
+        f'{UI.esc(USER_TEXT["whatsapp"])}</a>',
+        unsafe_allow_html=True)
+
+
 def show_result(r):
     st.markdown(result_html(r, premium_url=P.setting("premium_url")), unsafe_allow_html=True)
     with st.container(key="cta"):
@@ -265,6 +300,7 @@ def user():
     finally:
         P.browser_id()                                 # the browser's id cookie is set on the first visit
     P.theme_toggle()                                   # the sun / moon button (fixed top right): drawn last
+    whatsapp_button()                                  # the WhatsApp button (fixed bottom right; settings)
 
 
 def page():

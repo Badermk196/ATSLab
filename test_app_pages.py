@@ -485,7 +485,7 @@ def user_check_app(pdf):
     import lab_pages
     lab_pages.start_page()
     if "u_result" not in __import__("streamlit").session_state:
-        user_page.check({"pdf": pdf, "name": "my resume.pdf", "title": "", "text": ""})
+        user_page.check({"pdf": pdf, "name": "my resume.pdf", "title": "", "text": "", "consent": True})
 
 
 HIDDEN = [D.REPORT_TEXT["how_fix"], "How to fix", D.REPORT_TEXT["now_ats"], "What the ATS", D.REPORT_TEXT["after_fix"],

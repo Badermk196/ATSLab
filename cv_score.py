@@ -60,6 +60,9 @@ UNRELIABLE_CHECKS = {
     # and numbered headings are now found) and after three fresh-graduate resumes with no experience were added.
     "P5": "the old job item: the job details are now checked by T4, T4B, T4C and T4D",
     "P6": "the old city item: the city is now checked by T6",
+    # 2026-12-18 (before the marketing launch): "visa status, driving licence or notice period" is not a resume
+    # problem - it stops changing the score and stops appearing on the user page (the team still sees it below).
+    "T10": "a missing visa / licence / notice line is not a resume problem (decision 2026-12-18)",
 }
 
 # The 1000jobs CV standard is the reference for every CV. Without a job description: 3 parts; with one, Job Match
@@ -2423,6 +2426,13 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
                 raw=read(fixed_checks=(n,), cap=False) - read(cap=False))
     for k, d in design.items():
         if d["found"]:
+            if k == "D11":
+                # 2026-12-18 (before the marketing launch): "too many pages for your experience" is not shown to
+                # the user. The card and its points are held for the team; the score itself is not changed (the
+                # page limits and gates above still apply exactly as before).
+                hold_for_team(k, d["label"], "held for the team (2026-12-18): not shown on the user page",
+                              d["detail"])
+                continue
             fc = col_checks if k == col_owner else ()
             add(k, "readability", d["label"], {"parts": {"readability": read(fixed_checks=fc, fixed_design=(k,))},
                                                 "read": (fc, (), (k,)), "pages": k == "D11"},

@@ -168,7 +168,7 @@ def user_check_app(pdf, name):
     import lab_pages
     import user_page
     lab_pages.start_page()
-    user_page.check({"pdf": pdf, "name": name, "title": "", "text": ""})
+    user_page.check({"pdf": pdf, "name": name, "title": "", "text": "", "consent": True})   # the tick is required
 
 
 class TestDailyLimit(Env):
@@ -480,6 +480,10 @@ class TestDatesAndPages(Files):
     def issue(self, r, iid):
         return next((i for i in r["issues"] if i["id"] == iid), None)
 
+    def held(self, r, iid):
+        """A finding held for the team (to_verify): kept for the admin page, never shown to the user."""
+        return next((v for v in r.get("to_verify") or [] if v["id"] == iid), None)
+
     def test_mm_yyyy_is_a_month_and_year_date(self):
         jobs = [("Logistics Manager", "Gulf Freight LLC", "01/2020 - Present"),
                 ("Logistics Coordinator", "Desert Cargo FZE", "03/2014 - 12/2019")]
@@ -489,7 +493,7 @@ class TestDatesAndPages(Files):
         self.assertTrue(all(j["month_format"] for j in ana["jobs"]))
         self.assertGreater(L.experience_years(ana["jobs"]), 12)
         self.assertFalse((r["structure_checks"]["T4"] or {}).get("date_problems"))
-        self.assertIsNone(self.issue(r, "D11"))
+        self.assertIsNone(self.held(r, "D11"))
         same = self.check(self.pdf("monyyyy.pdf", resume_lines([(t, c, d.replace("01/2020", "Jan 2020")
                                                                   .replace("03/2014", "Mar 2014")
                                                                   .replace("12/2019", "Dec 2019")) for t, c, d in jobs])))
@@ -501,41 +505,47 @@ class TestDatesAndPages(Files):
         at = lines.index("EDUCATION")
         lines[at:at] = ["- SENIOR DEVELOPER // 07/2016 - now", "- DEVELOPER // 01/2013 - 06/2016"]
         r = self.check(self.pdf("odd_jobs.pdf", lines))
-        self.assertIsNone(self.issue(r, "D11"))                                     # ~13 years: 2 pages are fine
+        self.assertIsNone(self.held(r, "D11"))                                      # ~13 years: 2 pages are fine
         self.assertEqual(C.years_from_dates("x 01/2013 - 06/2016 y 07/2016 - 12/2020"), 8.0)
         self.assertIsNone(C.years_from_dates("no dates at all"))
 
     def test_no_dates_at_all_no_page_limit(self):
         r = self.check(self.pdf("no_dates.pdf", resume_lines([("Logistics Coordinator", "Gulf Freight LLC", "")],
                                                              pages=4)))
-        self.assertIsNone(self.issue(r, "D11"))
+        self.assertIsNone(self.held(r, "D11"))
 
     def test_one_page_over_minor_two_or_more_important(self):
         two_years = [("Logistics Coordinator", "Gulf Freight LLC", "Mar 2024 - Present")]       # at most 1 page
-        one_over = self.issue(self.check(self.pdf("p2.pdf", resume_lines(two_years, pages=2))), "D11")
-        two_over = self.issue(self.check(self.pdf("p3.pdf", resume_lines(two_years, pages=3))), "D11")
-        self.assertEqual(one_over["severity"], "Minor")
-        self.assertEqual(two_over["severity"], "Major")
-        self.assertIn("3 pages for about", two_over["detail"])
-        self.assertIn("(at most 1)", two_over["detail"])
+        one = self.check(self.pdf("p2.pdf", resume_lines(two_years, pages=2)))
+        two = self.check(self.pdf("p3.pdf", resume_lines(two_years, pages=3)))
+        f1, f2 = one["layout"]["findings"]["D11"], two["layout"]["findings"]["D11"]
+        self.assertTrue(f1["found"] and f2["found"])
+        self.assertIn("3 pages for about", f2["detail"])
+        self.assertIn("(at most 1)", f2["detail"])
+        self.assertEqual(C.rule_severity("D11", design=one["layout"]["findings"]), "Minor")
+        self.assertEqual(C.rule_severity("D11", design=two["layout"]["findings"]), "Major")
         self.assertEqual(C.rule_severity("D11", design={"D11": {"found": True, "over": 1}}), "Minor")
         self.assertEqual(C.rule_severity("D11", design={"D11": {"found": True, "over": 12}}), "Major")
+        for r in (one, two):                     # 2026-12-18: held for the team, never an issue for the user
+            self.assertIsNone(self.issue(r, "D11"))
+            self.assertIsNotNone(self.held(r, "D11"))
 
-    def test_under_a_year_never_about_0_years_and_the_card_says_the_same(self):
+    def test_under_a_year_never_about_0_years_and_the_note_says_the_same(self):
         r = self.check(self.pdf("new_starter.pdf", resume_lines([("Logistics Intern", "Gulf Freight LLC",
                                                                   "Jun 2026 - Present")], pages=2)))
-        d11 = self.issue(r, "D11")
-        self.assertIn("2 pages for less than a year of experience", d11["detail"])
-        card = next(c for c in D.issue_cards(r) if c["key"] == "pages")
-        text = " ".join(str(v) for v in card.values() if isinstance(v, (str, list)))
-        self.assertIn("This resume has 2 pages for less than a year of experience.", text)
-        self.assertNotIn("about 0 years", text)
+        f = r["layout"]["findings"]["D11"]
+        self.assertIn("2 pages for less than a year of experience", f["detail"])
+        self.assertNotIn("about 0 years", f["detail"])
+        self.assertIn("This resume has 2 pages for less than a year of experience.", f["evidence"][0])
+        self.assertNotIn("pages", [c["key"] for c in D.issue_cards(r)])   # no card on the user page (2026-12-18)
+        self.assertIn("less than a year", self.held(r, "D11")["detail"])
 
     def test_far_too_many_pages_is_never_excellent(self):
         jobs = [("Logistics Manager", "Gulf Freight LLC", "Jan 2020 - Present"),
                 ("Logistics Coordinator", "Desert Cargo FZE", "Jan 2014 - Dec 2019")]          # at most 3 pages
         r = self.check(self.pdf("p15.pdf", resume_lines(jobs, pages=15)))
-        self.assertEqual(self.issue(r, "D11")["severity"], "Major")
+        self.assertEqual(C.rule_severity("D11", design=r["layout"]["findings"]), "Major")
+        self.assertIsNotNone(self.held(r, "D11"))
         self.assertNotEqual(r["label"], "Excellent")
 
 

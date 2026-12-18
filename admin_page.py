@@ -1437,7 +1437,7 @@ def settings_view(who):
             with st.container(key="card-set-links"):
                 st.markdown(f'<div class="a-h3">{ADMIN_TEXT["links_title"]}</div><p class="a-sub">'
                             f'{ADMIN_TEXT["links_sub"]}</p>', unsafe_allow_html=True)
-                for key in ("premium_url", "booking_url", "site_url"):
+                for key in ("premium_url", "booking_url", "site_url", "whatsapp_url"):
                     values[key] = st.text_input(T.SETTINGS_TEXT[key][0], value=S.get(key, saved), key=f"set_{key}")
             with st.container(key="card-set-leads"):
                 values["collect_leads"] = setting_row("collect_leads", "toggle", saved)
