@@ -369,13 +369,16 @@ USER_TEXT = {
     "job": "Add a job · optional", "job_add": "Add",
     "job_title": "Job title", "job_title_hint": "e.g. Brand Marketing Manager",
     "job_text": "Job description", "job_text_hint": "Paste the full job description here",
-    # the marketing consent (UAE law, text confirmed by Bader 2026-12-18). Shown as a required checkbox on
-    # upload; every tick is recorded with the date, time and the contact details on the resume (lab_store).
-    "consent": 'Yes, I consent to receive marketing communications. I agree that you may collect and use the '
-               'contact details I have provided to send me offers, promotions, and updates via WhatsApp and '
-               'email, in accordance with your Privacy Policy and applicable UAE data protection laws. I '
-               'understand that I may withdraw my consent at any time by clicking "unsubscribe" in any email '
-               'or replying "STOP" on WhatsApp.',
+    # the marketing consent (UAE law, text confirmed by Bader 2026-12-18; short checkbox version chosen the
+    # same day). The checkbox shows the one-sentence version; the full legal text is one click away ("What am
+    # I agreeing to?"). Every tick is recorded against the FULL text with the date, time and the contact
+    # details found on the resume (lab_store).
+    "consent_short": 'Yes, I agree to receive marketing messages from 1000Jobs (offers, promotions and '
+                     'updates) by WhatsApp and email.',
+    "consent_more": "What am I agreeing to?",
+    "consent": 'Yes, I agree to receive marketing messages from 1000Jobs (offers, promotions and updates) by '
+               'WhatsApp and email, as described in our Privacy Policy and UAE data protection laws. I can '
+               'opt out anytime by replying "STOP" on WhatsApp or clicking "unsubscribe" in any email.',
     "consent_needed": "Please tick the consent box to check your resume.",
     "whatsapp": "Chat with us on WhatsApp",
     "check": "Check my resume", "new": "Check another resume",

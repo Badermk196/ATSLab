@@ -32,7 +32,7 @@ DEFAULT_RULES = {"score": REVIEW_SCORE, "critical": False, "contact": False}
 USER = "user"                     # who checked it, for a check made on the User page
 BENCHMARK = "Benchmark"            # the History label of a saved benchmark (lab_benchmark.py); its data is in `parts`
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
-CONSENT_VERSION = "2026-12-18.v1"   # the marketing-consent text version (lab_text.USER_TEXT["consent"])
+CONSENT_VERSION = "2026-12-18.v2"   # the marketing-consent text version (lab_text.USER_TEXT["consent"])
 READ_TTL = 20                    # seconds a kept read (settings, history rows, new-bug count) stays valid; any write here drops it
 CLEAN_EVERY = 600                 # seconds: cleanup_files() runs at most this often per store (see maybe_cleanup)
 

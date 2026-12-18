@@ -106,9 +106,14 @@ class TestConsent(Files):
         self.assertTrue(rows[0]["at"])
 
     def test_the_consent_text_is_the_one_the_team_confirmed(self):
-        self.assertIn("I consent to receive marketing communications", T.USER_TEXT["consent"])
+        self.assertIn("I agree to receive marketing messages from 1000Jobs", T.USER_TEXT["consent"])
         self.assertIn("WhatsApp", T.USER_TEXT["consent"])
-        self.assertIn("withdraw my consent", T.USER_TEXT["consent"])
+        self.assertIn("opt out", T.USER_TEXT["consent"])
+        self.assertIn("UAE data protection", T.USER_TEXT["consent"])
+        # the checkbox shows one short sentence; the full text is one click away ("What am I agreeing to?")
+        self.assertIn("I agree to receive marketing messages from 1000Jobs", T.USER_TEXT["consent_short"])
+        self.assertLess(len(T.USER_TEXT["consent_short"]), 160)
+        self.assertTrue(T.USER_TEXT["consent_more"])
 
 
 class TestWhatsApp(unittest.TestCase):

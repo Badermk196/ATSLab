@@ -168,7 +168,9 @@ def upload_card():
         title = st.text_input(USER_TEXT["job_title"], placeholder=USER_TEXT["job_title_hint"], key=f"u_title_{n}")
         text = st.text_area(USER_TEXT["job_text"], height=160, placeholder=USER_TEXT["job_text_hint"],
                             key=f"u_job_{n}")
-    consent = st.checkbox(USER_TEXT["consent"], key=f"u_consent_{n}")
+    consent = st.checkbox(USER_TEXT["consent_short"], key=f"u_consent_{n}")
+    with st.expander(USER_TEXT["consent_more"]):
+        st.caption(USER_TEXT["consent"])
     clicked = st.button(USER_TEXT["check"], type="primary", width="stretch", key="u_check", icon=ARROW,
                         icon_position="right")
     st.markdown(f'<div class="u-privacy">&#128274; {UI.esc(privacy())}</div>', unsafe_allow_html=True)
