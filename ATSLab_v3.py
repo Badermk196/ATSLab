@@ -745,10 +745,25 @@ def skills_listed(ana):
 def detect_b2(doc, ana):
     n, secs = skills_listed(ana)
     if not secs:
-        return True, "no Skills section"
+        return False, "no Skills section (missing, not unreadable)"   # 2026-12-18: a missing section gets ONE
+        # message (R12 "A main section is missing"); "unreadable" is only for a section that exists
     if n < 4:
         return True, f"'{secs[0]['title']}' shows category names only ({n} real skills)"
     return False, f"{n} skills listed"
+
+
+def summary_role(ana):
+    """A summary that names the profession in its first words ('Mechanical engineer with 10+ years...') also says
+    which job the person is aiming at (2026-12-18). -> that line, or None. A generic 'professional' is not a
+    profession."""
+    lines = [r["text"].strip() for r in section_rows(ana, "summary")]
+    lines += [l for l in (r["text"].strip() for r in ana["header"][1:4])
+              if not re.search(r"@|\+?\d{6,}", l) and len(l.split()) > 20]
+    for t in lines:
+        hits = [m.group(1).lower() for m in JOB_ROLE_WORDS_RE.finditer(" ".join(t.split()[:6]))]
+        if any(h != "professional" for h in hits):
+            return t
+    return None
 
 
 def detect_b3(doc, ana):
@@ -938,7 +953,10 @@ def readable_checks(doc, ana, bugs, prof):
     c["R3"] = chk("Phone with +country code", "R", 1.0 if ph.startswith("+") else 0.5 if ph else 0.0,
                   ph or "no phone found")
     headline = next((l for l in head[1:4] if not re.search(r"@|\+?\d{6,}", l) and 2 <= len(l.split()) <= 20), None)
-    c["R4"] = chk("Headline", "R", bool(headline), headline or "no headline under the name")
+    role = None if headline else summary_role(ana)     # a summary naming the profession also says who the person is
+    c["R4"] = chk("Headline", "R", bool(headline or role),
+                  headline or (f"target role named in the summary: \"{' '.join(role.split()[:7])}\"" if role
+                               else "no headline under the name"))
 
     total = 1 + len(ana["sections"])
     # The first extracted line is the candidate's name, not a section heading. Some PDF fonts make that line look
@@ -967,8 +985,10 @@ def readable_checks(doc, ana, bugs, prof):
                   f"degree: {degree or 'not found'}, year: "
                   + ("yes" if year else f"not needed ({SENIOR_YEARS}+ years of experience)" if senior else "no"))
 
-    items, _ = skills_listed(ana)
-    c["R9"] = chk("Skills section has real skills", "R", min(1.0, items / 8), f"{items} skills listed (8 = full marks)")
+    items, secs = skills_listed(ana)
+    c["R9"] = chk("Skills section has real skills", "R", min(1.0, items / 8) if secs else None,
+                  f"{items} skills listed (8 = full marks)" if secs else
+                  "no Skills section (reported once, as a missing section)")
 
     if prof["standard_headings"]:
         heads = [s["title"] for s in ana["sections"] if s["kind"] != "glance"]   # glance boxes are B8
@@ -1348,7 +1368,7 @@ def must_haves(state, ev):
     no_job = state.get("readable_only")
     return {
         "Email and phone": state["contact"]["email"] and state["contact"]["phone"],
-        "Skills section with real skills": "B2" not in bugs,
+        "Skills section with real skills": "B2" not in bugs and sc("R9") is not None,
         "Readable standard headings": sc("R5") == 1 and sc("R12") == 1 and sc("R11") in (None, 1),
         "Single column layout": "B8" not in bugs,
         "Job dates as Mon YYYY": sc("R7") == 1,

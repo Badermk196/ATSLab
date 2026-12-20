@@ -165,7 +165,7 @@ ISSUES = {
                      "fix": "Write your name with normal spacing; make it bigger or bold instead.",
                      "we_fix": "We write your name in normal letters, larger and bold, so every ATS reads it."},
     # --- is the content strong?
-    "numbers": {"ids": ["C1"], "name": "Few bullets show numbers or results", "show": "quotes",
+    "numbers": {"ids": ["C1"], "name": "Not enough bullets show numbers or results", "show": "quotes",
                 "why": "Recruiters trust results they can measure; a bullet without a number reads like a duty list.",
                 "fix": "Add a number to each bullet where you can: how many, how much, how fast, or by what percent.",
                 "we_fix": "We work with you to turn duties into measurable results."},
@@ -933,11 +933,25 @@ def month_example(dates):
 
 
 def card_text(c, r):
-    """Words that depend on this resume: a headline that exists but names no role, and dates that show years only."""
-    if c["key"] == "headline" and headline_text(r):
-        return {"name": "Your headline does not name a target role",
-                "why": "Your headline is there, but it does not say which job you are aiming for.",
-                "fix": "Add your target job title to the headline, for example \"[Target title] | [Strength]\"."}
+    """Words that depend on this resume: a headline that exists but names no role, a missing headline, dates that
+    show years only, and the bullets count (2026-12-18)."""
+    if c["key"] == "headline":
+        c15 = (r.get("content_checks") or {}).get("C15") or {}
+        has = c15["has_headline"] if "has_headline" in c15 else bool(headline_text(r))
+        if has:
+            return {"name": "Your headline does not name a target role",
+                    "why": "Your headline is there, but it does not say which job you are aiming for.",
+                    "fix": "Add your target job title to the headline, for example \"[Target title] | [Strength]\"."}
+        return {"name": "No headline found under your name",
+                "why": "A one-line headline with your target job title tells the recruiter and the ATS which job "
+                       "you are aiming for.",
+                "fix": "Add one line under your name, for example \"[Target title] | [Strength]\"."}
+    if c["key"] == "numbers":
+        d = ((r.get("content_checks") or {}).get("C1") or {}).get("detail") or ""
+        m = re.match(r"(\d+) of (\d+) bullets have a number or result", d)
+        if m:
+            return {"name": f"Only {m.group(1)} of {m.group(2)} bullets show numbers or results",
+                    "why": ISSUES["numbers"]["why"], "fix": ISSUES["numbers"]["fix"]}
     if c["key"] == "job_details":
         t4 = r["structure_checks"]["T4"]
         if t4.get("dates_only"):

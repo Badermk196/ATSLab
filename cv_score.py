@@ -547,13 +547,40 @@ def content_checks(doc, ana, res, target, years=None, pages=None):
                 "detail": f"summary written as {len(bulleted)} bullets" if len(bulleted) >= 2 else "no bullets in the summary",
                 "evidence": [t.strip() for t in bulleted[:2]]}
     low = doc["modern"].lower()
-    found = [b for b in BUZZWORDS if re.search(rf"\b{re.escape(b)}\b", low)]
+    names = [n for j in ana["jobs"] for n in (j.get("title", ""), j.get("company", "")) if n and len(n) > 3]
+    # 2026-12-18: the job header rows of the experience section (title | company | city | dates) are names and
+    # dates, never wording — a buzzword must never fire on them ('Dynamic' in 'Fluid Dynamic Pty. Ltd.'), even
+    # when the job parser fails to read the company. Long prose rows in the experience section still count.
+    def is_job_row(t):
+        s = t.strip()
+        return bool(s) and not BULLET_START_RE.match(s) and (
+            len(s.split()) <= 12 or "|" in s or re.search(r"\b(19|20)\d{2}\b", s))
+    exp_rows = [r["text"].strip() for s in ana["sections"] if s["kind"] == "experience" for r in s["rows"]]
+    name_lines = {l.lower() for l in exp_rows if is_job_row(l)}
+
+    def outside_names(word):
+        """Where word is written as its own word OUTSIDE job titles, company names and job header rows."""
+        out = []
+        for line in low.splitlines():
+            if line.strip() in name_lines:
+                continue
+            for m in re.finditer(rf"\b{re.escape(word)}\b", line):
+                if any(nm.start() <= m.start() < nm.end() for n in names
+                       for nm in re.finditer(re.escape(n.lower()), line)):
+                    continue
+                out.append(m)
+        return out
+    found = [b for b in BUZZWORDS if outside_names(b)]
     found += [p for p in L.TEMPLATE_PHRASES if p in low]
-    found += [w for w in FILLER_WORDS if len(re.findall(rf"\b{re.escape(w)}\b", low)) >= 2]   # repeated filler
+    found += [w for w in FILLER_WORDS if len(outside_names(w)) >= 2]   # repeated filler
     quotes = []                                   # the sentence that holds the phrase (never a whole paragraph)
     for l in doc["modern"].splitlines():
+        if l.strip().lower() in name_lines:
+            continue
         for b in found:
-            m = re.search(rf"\b{re.escape(b)}\b", l, re.I)
+            m = next((x for x in re.finditer(rf"\b{re.escape(b)}\b", l, re.I)
+                      if not any(nm.start() <= x.start() < nm.end() for n in names
+                                 for nm in re.finditer(re.escape(n), l, re.I))), None)
             if m:
                 q = sentence_of(l.strip(), m.group(0))
                 if q not in quotes:
@@ -1196,10 +1223,13 @@ def standard_content_checks(doc, ana):
     head = headline_line(ana)
     named = next((r["text"].strip() for r in ana["header"][1:4]
                   if not L.CONTACT_LINE_RE.search(r["text"]) and 2 <= len(r["text"].split()) <= 20), None)
-    # A function-only headline is reported separately from a missing headline; scoring values stay unchanged.
-    c["C15"] = {"score": 1.0 if head else FIELD_HEADLINE_SCORE if named else 0.0, "has_headline": bool(named),
-                "detail": head or (f"headline names a function, not a specific target job title: {named}" if named
-                                   else "no headline with a target title under the name"),
+    role = None if head else L.summary_role(ana)   # a summary that names the profession names the target role
+    # (2026-12-18). A function-only headline is reported separately from a missing headline.
+    c["C15"] = {"score": 1.0 if head or role else FIELD_HEADLINE_SCORE if named else 0.0,
+                "has_headline": bool(named),
+                "detail": head or (f"target role named in the summary: \"{' '.join(role.split()[:7])}\"" if role else
+                                   (f"headline names a function, not a specific target job title: {named}" if named
+                                    else "no headline with a target title under the name")),
                 "evidence": [r["text"] for r in ana["header"][:3]]}
     # the same result repeated: 4+ times, or 3 times when one is in a highlight section (Career Impact, Achievements)
     groups = repeated_results(ana)
@@ -1322,8 +1352,11 @@ def education_entries(rows):
     out = []
     for n, k in enumerate(at):
         end = min(at[n + 1] if n + 1 < len(at) else len(rows), k + 4)
-        above = bool(k) and has_school(rows[k - 1]) and not is_degree(rows[k - 1])
-        window = rows[k - 1 if above else k: end]
+        j = k - 1
+        while j >= 0 and is_degree(rows[j]):
+            j -= 1                     # degrees sharing one school line: keep looking up (2026-12-18)
+        above = j >= 0 and has_school(rows[j]) and not is_degree(rows[j])
+        window = rows[j if above else k: end]
         text = " ".join(window)
         out.append({"rows": window, "school": has_school(text), "year": bool(re.search(L.YEAR, text))})
     return out
@@ -1346,6 +1379,8 @@ def structure_checks(doc, ana, res):
     # 'VIRGIN MEDIA O2 (LONDON, UK)' is not a section name)
     titles = [t for s_ in ana["sections"] for t in ([s_["title"]] if "merged_titles" not in s_ else
               [m for m in s_["merged_titles"] if not has_location(m)]) if not t.strip().endswith(".")]
+    titles = [t for t in titles if re.match(r"[A-Za-z0-9]", t.strip(" :"))]    # a heading starts with a letter or
+    # a number: a wrapped fragment like '(PMP)' is never a section name (2026-12-18)
     odd = [t for t in titles if not ALLOWED_SECTION_RE.fullmatch(re.sub(r"\s+", " ", t.strip(" :")))
            and not L.is_standard_section(t)]
     c["T1"] = {"score": 1 - len(odd) / len(titles) if titles else 0.0,
@@ -2494,9 +2529,11 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
                     c["detail"], [])
     # structure
     b2 = any(b["found"] and b["code"] == "B2" and "B2" not in skip for b in res["bugs"])
+    no_section = (res["ats"]["oracle"]["checks"].get("R9") or {}).get("score") is None
     for k in STRUCT_WEIGHT:
-        if k == "T8" and b2:
-            continue                                      # the skills section card already says it
+        if k == "T8" and (b2 or no_section):
+            continue                                      # the unreadable-skills card or the missing-section card
+            # (R12) already says it (2026-12-18: never two messages for one skills problem)
         if pc[k]["score"] < 1:
             add(k, "structure", STRUCT_NAME[k], {"pc": {k: {**pc[k], "score": 1.0}}, "layout": k == "T15"},
                 pc[k]["detail"], pc[k].get("evidence", []))

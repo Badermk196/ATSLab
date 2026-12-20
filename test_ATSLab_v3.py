@@ -1047,7 +1047,8 @@ class TestNotAJob(unittest.TestCase):
             if os.path.basename(txt).lower().startswith("!doctype"):
                 continue
             folder = os.path.basename(os.path.dirname(txt))
-            if folder.startswith("release-") or folder == "pretest_public":    # a frozen copy, a downloaded test set
+            if folder.startswith("release-") or folder in ("pretest_public", "marketing_launch"):
+                # a frozen copy, a downloaded test set, or the marketing task's text files (2026-12-18)
                 continue
             with open(txt, encoding="utf-8", errors="ignore") as f:
                 self.assertIsNone(L.not_a_job_reason(f.read()), txt)
@@ -1217,3 +1218,16 @@ class TestScoring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_no_skills_section_is_not_b2(self):
+        """2026-12-18: a missing Skills section is ONE message (the missing section), never "unreadable" (B2)."""
+        d = fake_doc("Aisha Noor\nTalent Acquisition Specialist\n"
+                     "aisha@mail.com | +971 50 123 4567 | Dubai, UAE\n"
+                     "SUMMARY\nTalent acquisition specialist with seven years of hiring experience.\n"
+                     "EXPERIENCE\nTalent Acquisition Specialist | Jan 2020 - Present\n"
+                     "Acme Corp | Dubai, UAE\n- Hired 40 engineers.\n"
+                     "EDUCATION\nBA in Business, University of Dubai, 2016")
+        ana = L.analyse(d)
+        _, secs = L.skills_listed(ana)
+        self.assertFalse(secs)
+        self.assertFalse(L.detect_b2(d, ana)[0])

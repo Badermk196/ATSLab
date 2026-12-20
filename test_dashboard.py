@@ -436,7 +436,21 @@ class TestWhyScore(unittest.TestCase):
         self.assertEqual(n1["severity"], "Minor")
         self.assertNotIn("Abbreviations", " ".join(n for n, _ in w["items"]))     # a font issue keeps its own name
         c = D.why_part(r, "content")
-        self.assertEqual(c["items"][0][0], D.ISSUES["headline"]["name"])
+        self.assertEqual(c["items"][0][0], "No headline found under your name")   # 2026-12-18 wording fix
+
+    def test_headline_card_wording(self):
+        """2026-12-18: the headline card says which case it is (wording fix from Syed Asif's report)."""
+        c = {"key": "headline"}
+        self.assertIn("headline is there",
+                      D.card_text(c, {"content_checks": {"C15": {"has_headline": True}}})["why"])
+        self.assertEqual(D.card_text(c, {"content_checks": {"C15": {"has_headline": False}}})["name"],
+                         "No headline found under your name")
+
+    def test_numbers_card_shows_the_count(self):
+        """2026-12-18: 'Only 12 of 28 bullets...' instead of the word 'few'."""
+        t = D.card_text({"key": "numbers"},
+                        {"content_checks": {"C1": {"detail": "12 of 28 bullets have a number or result"}}})
+        self.assertEqual(t["name"], "Only 12 of 28 bullets show numbers or results")
 
     def test_with_a_job_and_a_layout_cv(self):
         cache = tempfile.mkdtemp()

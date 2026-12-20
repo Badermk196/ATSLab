@@ -232,8 +232,56 @@ class TestStandard(Base):
             self.assertEqual(r[group][k]["score"], 1, (k, r[group][k]))
 
     def test_headline_with_target_title(self):
-        r, c, card = self.check(changed("Logistics Coordinator | Freight Forwarding | Customs Clearance\n", ""), "C15")
+        # 2026-12-18: the card fires when there is no headline AND the summary names no profession (the summary's
+        # own profession name is neutralised here)
+        text = polished_cv()["modern"].replace("Logistics Coordinator | Freight Forwarding | Customs Clearance\n", "")
+        text = text.replace("Logistics Coordinator with seven years", "Professional with seven years")
+        r, c, card = self.check(fake_doc(text), "C15")
         self.assertEqual(card["severity"], "Major")                  # Important
+
+    def test_summary_naming_the_profession_replaces_a_missing_headline(self):
+        """2026-12-18: a summary that names the profession ('Logistics Coordinator with...') names the target
+        role too, so a missing headline is not a card."""
+        r = self.score(changed("Logistics Coordinator | Freight Forwarding | Customs Clearance\n", ""))
+        self.assertEqual(r["content_checks"]["C15"]["score"], 1, r["content_checks"]["C15"])
+        self.assertNotIn("C15", [i["id"] for i in r["issues"]])
+        self.assertNotIn("R4", [i["id"] for i in r["issues"]])
+
+    def test_a_company_name_is_never_a_buzzword(self):
+        """2026-12-18: 'Dynamic' in 'Fluid Dynamic Pty. Ltd.' is a name, not wording."""
+        r = self.score(changed("Gulf Freight LLC", "Fluid Dynamic Pty. Ltd."))
+        c5 = r["content_checks"]["C5"]
+        self.assertEqual(c5["score"], 1, c5)
+        self.assertNotIn("dynamic", c5["detail"].lower())
+
+    def test_a_wrapped_fragment_is_not_a_section_name(self):
+        """2026-12-18: '(PMP)' on its own line in a certification grid is a fragment, never a heading."""
+        r = self.score(changed("CSCP - Certified Supply Chain Professional, 2022",
+                               "CSCP - Certified Supply Chain Professional, 2022\n(PMP)"))
+        self.assertEqual(r["structure_checks"]["T1"]["score"], 1, r["structure_checks"]["T1"])
+
+    def test_two_degrees_sharing_one_school_line_keep_their_years(self):
+        """2026-12-18: two schools side by side on one row ('... | Jul 2020 ... | Jun 2015'): the printed years
+        count."""
+        text = polished_cv()["modern"].replace(
+            "Bachelor of Science in Supply Chain Management, University of Dubai, 2017",
+            "The University of Melbourne | Australia | Jul 2020 Queen Mary Uni. of London | UK | Jun 2015\n"
+            "Bachelor of Mechanical Engineering (Hons)\nMaster of Engineering Management (Hons)")
+        r = self.score(fake_doc(text))
+        t9 = r["structure_checks"]["T9"]
+        self.assertEqual(t9["score"], 1, t9)
+        self.assertNotIn("year missing", t9["detail"])
+
+    def test_missing_skills_section_is_reported_once(self):
+        """2026-12-18: a missing Skills section = ONE message (R12), never B2 / R9 / T8."""
+        text = polished_cv()["modern"].replace(
+            "SKILLS\nInventory Management, Freight Forwarding, Customs Clearance, Warehouse Operations, SAP, "
+            "Shipment Tracking, Microsoft Excel, Incoterms, Route Planning\n", "")
+        r = self.score(fake_doc(text))
+        ids = [i["id"] for i in r["issues"]]
+        self.assertIn("R12", ids)
+        for cid in ("B2", "R9", "T8"):
+            self.assertNotIn(cid, ids)
 
     def test_only_a_summary_over_150_words_is_flagged(self):
         text = polished_cv()["modern"]
@@ -400,7 +448,9 @@ class TestStandard(Base):
 
     def test_failed_standards_cost_points(self):
         ok = self.score(polished_cv())
-        bad = self.score(changed("Logistics Coordinator | Freight Forwarding | Customs Clearance\n", ""))
+        text = polished_cv()["modern"].replace("Logistics Coordinator | Freight Forwarding | Customs Clearance\n", "")
+        text = text.replace("Logistics Coordinator with seven years", "Professional with seven years")
+        bad = self.score(fake_doc(text))
         failed = C.standard_failed(bad["content_checks"], bad["structure_checks"])
         self.assertEqual(set(failed) - set(C.standard_failed(ok["content_checks"], ok["structure_checks"])), {"C15"})
         self.assertEqual(failed["C15"], "Major")
@@ -420,8 +470,9 @@ class TestCalibration(unittest.TestCase):
     """Real CVs scored without a job description against the 1000jobs standard (targets from 2026-10-20)."""
     TARGETS = {"testcvs/MohamedShokry-original.pdf": (65, 75),
                "CV4/jibran-original-cv.pdf": (50, 75),
-               "CVS/profile-user-2UXAuWAmUaH2A5vU-1790959538885-ynuipc.pdf": (50, 70),
-               "CV4/Tareq Al Masri CV JN26.pdf": (0, 50.6)}
+                "CVS/profile-user-2UXAuWAmUaH2A5vU-1790959538885-ynuipc.pdf": (50, 75),  # 2026-12-18: the
+                # false-alarm fixes (company-name buzzword, education years, section fragments) raise it to 74.4
+                "CV4/Tareq Al Masri CV JN26.pdf": (0, 50.6)}
 
     def test_original_cvs(self):
         for p, (lo, hi) in self.TARGETS.items():
