@@ -68,3 +68,6 @@ benchmark_*.html
 
 # the end-of-day reports (internal numbers): never in a public repo
 EOD_*.md
+
+# marketing cards (images and PDF reports): never in git or Docker
+launch_cards/

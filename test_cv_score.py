@@ -262,15 +262,19 @@ class TestStandard(Base):
 
     def test_two_degrees_sharing_one_school_line_keep_their_years(self):
         """2026-12-18: two schools side by side on one row ('... | Jul 2020 ... | Jun 2015'): the printed years
-        count."""
+        count. 2026-12-21 (rule E): the years sit on the school line, not on the degree lines,
+        so the placement gets half credit (approved in the Syed review)."""
         text = polished_cv()["modern"].replace(
             "Bachelor of Science in Supply Chain Management, University of Dubai, 2017",
             "The University of Melbourne | Australia | Jul 2020 Queen Mary Uni. of London | UK | Jun 2015\n"
             "Bachelor of Mechanical Engineering (Hons)\nMaster of Engineering Management (Hons)")
         r = self.score(fake_doc(text))
         t9 = r["structure_checks"]["T9"]
-        self.assertEqual(t9["score"], 1, t9)
-        self.assertNotIn("year missing", t9["detail"])
+        self.assertNotIn("year missing", t9["detail"])          # 2026-12-18: the printed years still count
+        self.assertTrue(t9["every_year"])
+        self.assertEqual(t9["year_misplaced"], 2)               # 2026-12-21 (rule E): on the school line only
+        self.assertAlmostEqual(t9["score"], 5 / 6, places=6, msg=t9)
+        self.assertIn("school line", t9["detail"])
 
     def test_missing_skills_section_is_reported_once(self):
         """2026-12-18: a missing Skills section = ONE message (R12), never B2 / R9 / T8."""
@@ -283,20 +287,68 @@ class TestStandard(Base):
         for cid in ("B2", "R9", "T8"):
             self.assertNotIn(cid, ids)
 
-    def test_only_a_summary_over_150_words_is_flagged(self):
+
+    def test_no_skills_section_caps_the_score_at_79(self):
+        """2026-12-21 (rule D, the Syed review): with no Skills section the score stops at 79 until one is added."""
+        text = polished_cv()["modern"].replace(
+            "SKILLS\nInventory Management, Freight Forwarding, Customs Clearance, Warehouse Operations, SAP, "
+            "Shipment Tracking, Microsoft Excel, Incoterms, Route Planning\n", "")
+        r = self.score(fake_doc(text))
+        self.assertLessEqual(r["score"], 79)
+        self.assertTrue(any("no Skills section" in g for g in r["gates"]))
+        self.assertGreater(self.score(polished_cv())["score"], 79)   # a Skills section: no cap
+
+    def test_degree_year_on_the_degree_line_is_not_flagged(self):
+        """2026-12-21 (rule E): a year on the degree's own line is placed correctly (no false alarm)."""
+        t9 = self.score(polished_cv())["structure_checks"]["T9"]
+        self.assertEqual(t9["year_misplaced"], 0)
+        self.assertEqual(t9["score"], 1)
+
+    def test_summary_length_flagged_at_both_ends(self):
+        """2026-12-20 (the Syed review): a one-sentence summary is flagged (too short); 40-90 words are fine."""
         text = polished_cv()["modern"]
         summ = text.split("SUMMARY\n")[1].split("\nEXPERIENCE")[0]
         short = "Logistics Coordinator with seven years of experience in freight forwarding and customs."
-        bullets = "- " + short + "\n- Known for accurate shipment tracking and clear vendor communication in the GCC."
-        for body in (short, bullets, summ + " " + summ):             # 14 words, bullets, about 100 words: all fine
+        r, c, card = self.check(fake_doc(text.replace(summ, short)), "C4")
+        self.assertEqual(c["band"], "too short")
+        self.assertEqual(card["name"], "Summary is too short")
+        self.assertEqual(card["severity"], "Minor")
+        for body in (summ, summ + " " + summ):                # about 57 and 114 words: fine
             with self.subTest(words=len(body.split())):
                 r = self.score(fake_doc(text.replace(summ, body)))
                 self.assertEqual(r["content_checks"]["C4"]["score"], 1)
                 self.assertFalse([i for i in r["issues"] if i["id"] == "C4"])
         long = (summ + " ") * 3                                       # over 150 words
         r, c, card = self.check(fake_doc(text.replace(summ, long.strip())), "C4")
-        self.assertEqual(card["severity"], "Minor")
         self.assertEqual(c["band"], "over 150 words")
+        self.assertEqual(card["severity"], "Minor")
+
+    def test_certifications_grid_detected(self):
+        """2026-12-20 (the Syed review): certification columns are read column by column (T19)."""
+        def ana(rows):
+            return {"sections": [{"kind": "certifications", "title": "Certifications", "rows": rows}]}
+        grid_rows = [{"text": "PMI | SMRP Professionals | Volt Edge",
+                      "cells": ["PMI", "SMRP Professionals", "Volt Edge"]},
+                     {"text": "PMP | CMRP | HV Switching", "cells": ["PMP", "CMRP", "HV Switching"]}]
+        cert_rows, grid, entries, dated = C.cert_check(ana(grid_rows))
+        self.assertEqual(len(grid), 2)                                # both rows side by side
+        self.assertEqual(len(entries), 6)                             # one entry per column
+        self.assertEqual(dated, [])                                   # and no dates in the grid (T20)
+        one = [{"text": "CSCP - Certified Supply Chain Professional, 2022",
+                "cells": ["CSCP - Certified Supply Chain Professional, 2022"]}]
+        cert_rows, grid, entries, dated = C.cert_check(ana(one))
+        self.assertEqual(grid, [])                                    # one line per certification: clean
+        self.assertEqual(len(dated), 1)                               # and it shows its date
+
+    def test_certifications_without_dates(self):
+        """2026-12-20 (the Syed review): a certification with no year is flagged (T20), the dated standard CV
+        is not."""
+        text = polished_cv()["modern"].replace("CSCP - Certified Supply Chain Professional, 2022",
+                                               "Project Management Professional (PMP)")
+        r, c, card = self.check(fake_doc(text), "T20", part="structure_checks")
+        self.assertIn("0 of 1 certifications show a date", c["detail"])
+        self.assertEqual(card["severity"], "Minor")
+        self.assertEqual(self.score(polished_cv())["structure_checks"]["T20"]["score"], 1)
 
     def test_same_number_more_than_twice(self):
         doc = changed("Negotiated carrier rates that saved AED 250,000 in the first year.",
@@ -503,8 +555,8 @@ class TestRules(Base):
     the same result with different numbers, merged titles, UAE details."""
 
     def test_summary_ranges(self):
-        for words, flagged in ((10, False), (35, False), (60, False), (120, False), (150, False), (151, True),
-                               (200, True)):
+        for words, flagged in ((10, True), (29, True), (30, False), (35, False), (60, False), (120, False),
+                               (150, False), (151, True), (200, True)):
             b, score = C.summary_band(words)
             self.assertEqual(score < 1, flagged, words)
             if flagged:

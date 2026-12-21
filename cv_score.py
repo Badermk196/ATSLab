@@ -71,6 +71,7 @@ PART_WEIGHT = {"readability": 0.35, "content": 0.40, "structure": 0.25}
 PART_WEIGHT_JOB = {"readability": 0.2625, "content": 0.30, "structure": 0.1875, "job_match": 0.25}
 PART_FLOOR = 0.01
 CAP_NO_NUMBERS = 70            # guardrail: a CV with no numbers in its bullets
+CAP_NO_SKILLS = 79               # 2026-12-21 (rule D): no Skills section -> the total stops at 79
 EXCELLENT_PARTS = 85           # every part must reach this for "Excellent"
 # issue severity from the points it costs (v3 bugs keep their own severity)
 SEVERITY_POINTS = [(8, "Critical"), (3, "Major"), (0, "Minor")]
@@ -118,10 +119,14 @@ RECENT_DETAIL_YEARS = 10
 # dates missing, dates not Mon YYYY, no experience section) and printed code or HTML got its own check. The old
 # T4 weight (0.22) is kept whole across the family (0.10 + 0.05 + 0.04 + 0.01) and the new check takes its 0.06
 # from that family, so no other check changed and the weights still add up to 1.0.
-STRUCT_WEIGHT = {"T1": 0.14, "T2": 0.09, "T3": 0.10, "T4": 0.06, "T4B": 0.05, "T4C": 0.04, "T4D": 0.01,
+# 2026-12-20 (the Syed review): two certification checks join the same way. T19 (certifications in a grid) takes
+# 0.03 from T1 (0.14 -> 0.11) and T20 (certification dates) takes 0.02 from T9 (0.05 -> 0.03), so the weights
+# still add up to 1.0 and no other check changed.
+STRUCT_WEIGHT = {"T1": 0.11, "T2": 0.09, "T3": 0.10, "T4": 0.06, "T4B": 0.05, "T4C": 0.04, "T4D": 0.01,
                  "T18": 0.06, "T5": 0.10, "T6": 0.08, "T7": 0.10,
-                 "T8": 0.07, "T9": 0.05, "T10": 0.02, "T11": 0.02, "T12": 0.0, "T13": 0.0, "T14": 0.0,
-                 "T15": 0.0, "T16": 0.01, "T17": 0.0}
+                 "T8": 0.07, "T9": 0.03, "T10": 0.02, "T11": 0.02, "T12": 0.0, "T13": 0.0, "T14": 0.0,
+                 "T15": 0.0, "T16": 0.01, "T17": 0.0,
+                 "T19": 0.03, "T20": 0.02}
 JOB_DATE_IDS = {"T4B", "T4C", "T4D"}                 # the split date checks (2026-11-09)
 PRINTED_CODE_IDS = {"T18"}                           # printed code or HTML in the text (2026-11-09)
 # a note only: it can cost its own (tiny) weight, never the extra points a failed standard costs
@@ -134,7 +139,8 @@ STRUCT_NAME = {"T1": "Standard section names", "T2": "Only degrees under Educati
                "T10": "Visa status, driving licence or notice period (UAE)", "T11": "One title per job",
                "T12": "Capital I used as a separator", "T13": "Numbered section headings",
                "T14": "Standard bullet symbols", "T15": "Standard page format (portrait, one column)",
-               "T16": "Job locations", "T17": "A course or program is listed under Experience"}
+               "T16": "Job locations", "T17": "A course or program is listed under Experience",
+               "T19": "Certifications are in a grid", "T20": "Certification dates"}
 COMPLETE_WEIGHT = {"P1": 0.15, "P2": 0.20, "P3": 0.10, "P4": 0.15, "P5": 0.30, "P6": 0.10}   # (older versions)
 COMPLETE_NAME = {"P1": "LinkedIn profile link", "P2": "Skills section", "P3": "Certifications",
                  "P4": "Education details", "P5": "Every job has title, company and dates", "P6": "Location"}
@@ -444,10 +450,14 @@ def heading_or_date(line):
 
 SUMMARY_MINOR, SUMMARY_IMPORTANT = 0.75, 0.4
 SUMMARY_MAX_WORDS = 150
+SUMMARY_MIN_WORDS, SUMMARY_SHORT = 30, 0.6     # 2026-12-20: a one-sentence summary is flagged too (too short)
 
 
 def summary_band(words):
-    """Only a summary over 150 words is flagged (Minor): any shorter summary is fine."""
+    """A summary is flagged at both ends (Minor): a one-sentence summary (22 words on the Syed review) tells a
+    recruiter nothing about the experience, and a very long one gets skipped."""
+    if 0 < words < SUMMARY_MIN_WORDS:
+        return "too short", SUMMARY_SHORT
     if words > SUMMARY_MAX_WORDS:
         return f"over {SUMMARY_MAX_WORDS} words", SUMMARY_MINOR
     return "fine", 1.0
@@ -462,6 +472,17 @@ def summary_length_score(words):
     if words <= 90:
         return 1.0
     return max(0.0, 1 - (words - 90) / 180)
+
+
+def cert_check(ana):
+    """2026-12-20 (the Syed review): certifications listed in a grid, and certification entries without a date.
+    A grid row has 2+ cells side by side; each cell is one entry, otherwise each line is one entry."""
+    rows = L.section_rows(ana, "certifications")
+    grid = [r for r in rows if len(r["cells"]) >= 2]
+    entries = [cell.strip() for r in rows for cell in (r["cells"] if len(r["cells"]) >= 2 else [r["text"]])
+               if cell.strip()]
+    dated = [e for e in entries if YEAR_ANY_RE.search(e)]
+    return rows, grid, entries, dated
 
 
 def job_lines(ana):
@@ -536,6 +557,7 @@ def content_checks(doc, ana, res, target, years=None, pages=None):
     words = len(summary.split())
     band, score = summary_band(words)
     c["C4"] = {"score": score, "words": words, "band": band,
+               "name": "Summary is too short" if band == "too short" else CONTENT_NAME["C4"],
                "detail": f"summary {words} words ({band})" if summary else "no summary",
                "evidence": [summary[:300]] if score < 1 else []}
     # rule 2: good, detailed content is rewarded. A recruiter needs about 3 bullets for each role of the last 10 years.
@@ -1358,7 +1380,9 @@ def education_entries(rows):
         above = j >= 0 and has_school(rows[j]) and not is_degree(rows[j])
         window = rows[j if above else k: end]
         text = " ".join(window)
-        out.append({"rows": window, "school": has_school(text), "year": bool(re.search(L.YEAR, text))})
+        out.append({"rows": window, "school": has_school(text), "year": bool(re.search(L.YEAR, text)),
+                    "year_deg": bool(re.search(L.YEAR, " ".join(rows[k:end])))})   # 2026-12-21 (rule E): the year
+                    # on the degree's own lines, not only on the school row above it
     return out
 
 
@@ -1461,6 +1485,18 @@ def structure_checks(doc, ana, res):
     c["T17"] = {"score": 0.0 if programs else 1.0,     # never a job-card (no location, dates or titles)
                 "detail": PROGRAM_NOTE,
                 "evidence": [raw(j) for j in programs][:2]}
+    # 2026-12-20 (the Syed review): certifications in a grid are read column by column, so the names and
+    # providers get mixed; a certification with no date cannot be placed on the timeline (T19, T20).
+    cert_rows, cert_grid, cert_entries, cert_dated = cert_check(ana)
+    c["T19"] = {"score": 1 - len(cert_grid) / len(cert_rows) if cert_rows else 1.0,
+                "detail": f"{len(cert_grid)} of {len(cert_rows)} certification row(s) are side by side (a grid)"
+                if cert_grid else ("certifications listed one per line" if cert_rows
+                                   else "no certifications section"),
+                "evidence": [r["text"] for r in cert_grid][:3]}
+    c["T20"] = {"score": len(cert_dated) / len(cert_entries) if cert_entries else 1.0,
+                "detail": f"{len(cert_dated)} of {len(cert_entries)} certifications show a date"
+                if cert_entries else "no certifications section",
+                "evidence": [e for e in cert_entries if e not in cert_dated][:3]}
     li = L.LINKEDIN_RE.search(doc["modern"])
     c["T5"] = {"score": float(bool(li)), "detail": li.group(0) if li else "no LinkedIn URL (linkedin.com/in/...)",
                "evidence": [x["text"] for x in ana["header"][:3]]}
@@ -1487,15 +1523,20 @@ def structure_checks(doc, ana, res):
     degree = bool(entries)
     school = any(e["school"] for e in entries)
     every_year = degree and all(e["year"] for e in entries)         # every degree has its year
-    year = every_year or senior                        # 10+ years of experience: the year may be left out
+    # 2026-12-21 (rule E, the Syed review): a graduation year printed only on the school row above the degree
+    # (two schools and two years on one row) cannot be attached to the right degree: half credit for the year.
+    misplaced = [e for e in entries if e["year"] and not e.get("year_deg")]
+    year = (0.5 if misplaced else 1.0) if every_year else (1.0 if senior else 0.0)   # 10+ years: year may be left out
     short = next((e for e in entries if not (e["school"] and e["year"])), None)
     c["T9"] = {"score": (degree + year + school) / 3, "every_year": every_year, "entries": len(entries),
-               "year_hidden": degree and not every_year and senior,
+               "year_hidden": degree and not every_year and senior, "year_misplaced": len(misplaced),
                "detail": ", ".join(f"{k} {'found' if v else 'missing'}" for k, v in
                                    (("degree", degree), ("school", school))) +
-               (", year hidden (10+ years of experience)" if degree and not every_year and senior else
+               (", graduation year on the school line, not on the degree line" if misplaced else
+                ", year hidden (10+ years of experience)" if degree and not every_year and senior else
                 f", year {'found for every degree' if every_year else 'missing'}"),
-               "evidence": (short["rows"] if short and not (year and school) else rows)[:3]}
+               "evidence": (misplaced[0]["rows"] if misplaced else short["rows"] if short and not (year and school)
+                            else rows)[:3]}
     c["T10"] = uae_details_check(doc, f)
     title_lines = [x["text"].strip() for x in ana["header"][:6]] + [raw(aj) for aj in ana["jobs"]]
     i_sep = [t for t in title_lines if I_SEPARATOR_RE.search(t)]
@@ -2029,7 +2070,7 @@ def timeline_text(tl):
     return "\n".join(lines) + f"\nGaps of more than {GAP_MONTHS} months with no job or education: {gaps}"
 
 
-def total_from(parts, cc, pc=None, limits=None, lifted=False, pages_ok=False):
+def total_from(parts, cc, pc=None, limits=None, lifted=False, pages_ok=False, no_skills=False):
     """The Resume Score from the parts: weighted geometric mean, then the guardrails (no numbers at all, far too many
     pages) and the layout limit on the total (rule 3; lifted = after moving to a single-column, portrait resume;
     pages_ok = after cutting the resume to its page limit)."""
@@ -2051,6 +2092,9 @@ def total_from(parts, cc, pc=None, limits=None, lifted=False, pages_ok=False):
     if cc["C1"]["bullets"] == 0 or cc["C1"]["quant_share"] == 0:
         score = min(score, CAP_NO_NUMBERS)
         gates.append(f"no numbers in any bullet -> max {CAP_NO_NUMBERS}")
+    if no_skills:                                        # rule D: with no Skills section the score stops at 79
+        score = min(score, CAP_NO_SKILLS)
+        gates.append(f"no Skills section -> max {CAP_NO_SKILLS}")
     return score, gates
 
 
@@ -2385,6 +2429,9 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
     limits["pages_cap"] = CAP_PAGES if d11.get("found") and layout["pages"] >= max(PAGES_CAP_TIMES * d11["limit"],
                                                                                   PAGES_CAP_MIN) else None
     pc["T15"] = page_format_check(limits, design)     # rule 2: the page format is part of Structure
+    # 2026-12-21 (rule D, the Syed review): with no Skills section the score stops at 79 (every resume): the ATS
+    # has no skills list to read. A skills grid still counts as a section (only the heading must exist).
+    skills_missing = not any(s_["kind"] in ("skills", "competencies") for s_ in vana["sections"])
     missing = [k["term"] for k in res["keywords"] if k["match"] == "missing" and k["type"] != "soft"] \
         if job_path else []
     missing_required = [k["term"] for k in res["keywords"] if k["match"] == "missing" and k["type"] == "required"] \
@@ -2396,13 +2443,13 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
     if job_path:
         raw["job_match"] = res["headline"]["job_match"]
     parts = apply_limits(raw, limits)                 # rule 3: the layout limits
-    score, gates = total_from(parts, cc, pc, limits)
+    score, gates = total_from(parts, cc, pc, limits, no_skills=skills_missing)
     cap = limits["caps"]["total"]
     if cap is not None and cc["C8"]["score"] is not None and score < cap:
         # the AI reviewer is an opinion on top of the rules: when the rules alone reach the layout limit, its findings
         # stay inside that limit and never take the score below it
         no_ai = dict(raw, content=content_part({**cc, "C8": ai_check(None)}))
-        if total_from(apply_limits(no_ai, limits), cc, pc, limits)[0] >= cap:
+        if total_from(apply_limits(no_ai, limits), cc, pc, limits, no_skills=skills_missing)[0] >= cap:
             score = cap
 
     def parts_with(fix):
@@ -2422,7 +2469,8 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
         "pc": {structure check: new check}, "layout": True when it moves to a single-column, portrait resume,
         "pages": True when it is cut to its page limit}."""
         p, c2, s2 = parts_with(fix)
-        return total_from(p, c2, s2, limits, (fix or {}).get("layout"), (fix or {}).get("pages"))[0]
+        return total_from(p, c2, s2, limits, (fix or {}).get("layout"), (fix or {}).get("pages"),
+                          no_skills=skills_missing and not (fix or {}).get("skills_section"))[0]
 
     issues = []
 
@@ -2457,7 +2505,7 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
                 and c["score"] is not None \
                 and c["score"] < 100:
             add(n, "readability", c["name"], {"parts": {"readability": read(fixed_checks=(n,))},
-                                              "read": ((n,), (), ())}, c["detail"], [],
+                                              "read": ((n,), (), ()), "skills_section": n == "R12"}, c["detail"], [],
                 raw=read(fixed_checks=(n,), cap=False) - read(cap=False))
     for k, d in design.items():
         if d["found"]:
@@ -2506,7 +2554,7 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
             new = {**cc[k], "score": 1.0}
             if k == "C1":
                 new.update(quant_share=1.0, bullets=max(1, cc["C1"]["bullets"]))
-            add(k, "content", CONTENT_NAME[k], {"cc": {k: new}}, cc[k]["detail"], cc[k]["evidence"],
+            add(k, "content", cc[k].get("name") or CONTENT_NAME[k], {"cc": {k: new}}, cc[k]["detail"], cc[k]["evidence"],
                 None)
     # AI review: one issue per content finding, in its own words; points = C8 without that finding.
     # An AI finding is "Important" (Major) at most unless one of the Lab's own rule checks confirms it.
@@ -2541,6 +2589,7 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
     # A fix worth ~0 points because ANOTHER part holds the score down (e.g. a very low Readability, or the
     # no-numbers cap): say what blocks it and what it adds once that is fixed.
     blockers = {
+        "skills": {"skills_section": True},
         "readability": {"parts": {"readability": read(fixed_checks=tuple(res["ats"]["oracle"]["checks"]),
                                                        fixed_bugs=READ_BUGS, fixed_design=tuple(design))},
                         "layout": True, "pages": True},
@@ -2554,7 +2603,8 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
     def merged(a, b):
         out = {"parts": {**a.get("parts", {}), **b.get("parts", {})}, "cc": {**a.get("cc", {})},
                "pc": {**a.get("pc", {}), **b.get("pc", {})}, "layout": bool(a.get("layout") or b.get("layout")),
-               "pages": bool(a.get("pages") or b.get("pages"))}
+               "pages": bool(a.get("pages") or b.get("pages")),
+               "skills_section": bool(a.get("skills_section") or b.get("skills_section"))}
         for k, v in b.get("cc", {}).items():                  # both change a check: keep the better one
             old = out["cc"].get(k)
             out["cc"][k] = v if old is None or (v.get("score") or 0) >= (old.get("score") or 0) else \
@@ -2590,7 +2640,8 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
         issues aside shows a score and parts that always agree. -> ({part: 0-100}, score)"""
         st = fixed_state(ids)
         p, c2, s2 = parts_with(st)
-        total = total_from(p, c2, s2, limits, st.get("layout"), st.get("pages"))[0]
+        total = total_from(p, c2, s2, limits, st.get("layout"), st.get("pages"),
+                           no_skills=skills_missing and not st.get("skills_section"))[0]
         return {k: round(v, 1) for k, v in p.items()}, round(max(score, total), 1)
 
     def score_with(ids):

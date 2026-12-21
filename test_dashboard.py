@@ -452,6 +452,15 @@ class TestWhyScore(unittest.TestCase):
                         {"content_checks": {"C1": {"detail": "12 of 28 bullets have a number or result"}}})
         self.assertEqual(t["name"], "Only 12 of 28 bullets show numbers or results")
 
+    def test_summary_card_says_too_short(self):
+        """2026-12-20 (the Syed review): a one-sentence summary gets its own card wording."""
+        t = D.card_text({"key": "summary"},
+                        {"content_checks": {"C4": {"band": "too short", "words": 22}}})
+        self.assertEqual(t["name"], "Your summary is too short")
+        self.assertIn("22 words", t["why"])
+        self.assertEqual(D.card_text({"key": "summary"},
+                                     {"content_checks": {"C4": {"band": "over 150 words"}}}), {})
+
     def test_with_a_job_and_a_layout_cv(self):
         cache = tempfile.mkdtemp()
         try:

@@ -334,6 +334,16 @@ ISSUES = {
                              "like work you were paid for.",
                       "fix": "Move it to Certifications or Professional Development.",
                       "we_fix": "We list courses and programs under Certifications, not under Experience."},
+    "certs_grid": {"ids": ["T19"], "name": "Certifications are in a grid", "show": "quotes",
+                   "why": "When certifications sit side by side in columns, the ATS mixes the names and the "
+                          "providers together, so a certificate can be saved with a broken or wrong name.",
+                   "fix": "List each certification on its own line: name, provider and date, one under the other.",
+                   "we_fix": "We list every certification on its own standard line."},
+    "certs_dates": {"ids": ["T20"], "name": "Certifications have no dates", "show": "quotes",
+                    "why": "A certification without a date cannot be placed on your timeline, and some systems "
+                           "assume it is expired.",
+                    "fix": "Add the month and year you earned each certification, for example \"CSCP, Jun 2022\".",
+                    "we_fix": "We add the date to every certification."},
     "location": {"ids": ["P6", "T6"], "name": "No city in the contact details", "show": "contact",
                  "why": "Many recruiters filter candidates by city or country.",
                  "fix": "Add your city and country, for example \"Dubai, UAE\".",
@@ -946,6 +956,15 @@ def card_text(c, r):
                 "why": "A one-line headline with your target job title tells the recruiter and the ATS which job "
                        "you are aiming for.",
                 "fix": "Add one line under your name, for example \"[Target title] | [Strength]\"."}
+    if c["key"] == "summary":
+        c4 = (r.get("content_checks") or {}).get("C4") or {}
+        if c4.get("band") == "too short":
+            n = c4.get("words") or 0
+            return {"name": "Your summary is too short",
+                    "why": f"Your summary is only {n} words (one sentence). One line cannot show your experience, "
+                           "so the recruiter moves on.",
+                    "fix": "Write a short paragraph of about 40 to 90 words: your target role, your years of "
+                           "experience, your main strengths and one result."}
     if c["key"] == "numbers":
         d = ((r.get("content_checks") or {}).get("C1") or {}).get("detail") or ""
         m = re.match(r"(\d+) of (\d+) bullets have a number or result", d)
