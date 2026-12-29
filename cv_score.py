@@ -2070,7 +2070,7 @@ def timeline_text(tl):
     return "\n".join(lines) + f"\nGaps of more than {GAP_MONTHS} months with no job or education: {gaps}"
 
 
-def total_from(parts, cc, pc=None, limits=None, lifted=False, pages_ok=False, no_skills=False):
+def total_from(parts, cc, pc=None, limits=None, lifted=False, pages_ok=False, no_skills=False, qual_gaps=()):
     """The Resume Score from the parts: weighted geometric mean, then the guardrails (no numbers at all, far too many
     pages) and the layout limit on the total (rule 3; lifted = after moving to a single-column, portrait resume;
     pages_ok = after cutting the resume to its page limit)."""
@@ -2095,6 +2095,10 @@ def total_from(parts, cc, pc=None, limits=None, lifted=False, pages_ok=False, no
     if no_skills:                                        # rule D: with no Skills section the score stops at 79
         score = min(score, CAP_NO_SKILLS)
         gates.append(f"no Skills section -> max {CAP_NO_SKILLS}")
+    if qual_gaps:                                        # a hard requirement the posting states is missing
+        pen = L.qual_penalty(qual_gaps)
+        score = max(0.0, score - pen)
+        gates.append(f"missing {', '.join(qual_gaps)} -> -{pen}")
     return score, gates
 
 
@@ -2443,13 +2447,14 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
     if job_path:
         raw["job_match"] = res["headline"]["job_match"]
     parts = apply_limits(raw, limits)                 # rule 3: the layout limits
-    score, gates = total_from(parts, cc, pc, limits, no_skills=skills_missing)
+    qg = res.get("qual_gaps") or []
+    score, gates = total_from(parts, cc, pc, limits, no_skills=skills_missing, qual_gaps=qg)
     cap = limits["caps"]["total"]
     if cap is not None and cc["C8"]["score"] is not None and score < cap:
         # the AI reviewer is an opinion on top of the rules: when the rules alone reach the layout limit, its findings
         # stay inside that limit and never take the score below it
         no_ai = dict(raw, content=content_part({**cc, "C8": ai_check(None)}))
-        if total_from(apply_limits(no_ai, limits), cc, pc, limits, no_skills=skills_missing)[0] >= cap:
+        if total_from(apply_limits(no_ai, limits), cc, pc, limits, no_skills=skills_missing, qual_gaps=qg)[0] >= cap:
             score = cap
 
     def parts_with(fix):
@@ -2470,7 +2475,7 @@ def _score_cv(cv_path, job_path=None, role=None, model=MODEL, doc=None, role_cac
         "pages": True when it is cut to its page limit}."""
         p, c2, s2 = parts_with(fix)
         return total_from(p, c2, s2, limits, (fix or {}).get("layout"), (fix or {}).get("pages"),
-                          no_skills=skills_missing and not (fix or {}).get("skills_section"))[0]
+                          no_skills=skills_missing and not (fix or {}).get("skills_section"), qual_gaps=qg)[0]
 
     issues = []
 

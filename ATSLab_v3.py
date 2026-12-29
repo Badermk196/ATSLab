@@ -63,6 +63,10 @@ PENALTY_CAP = 40
 CAP_NO_CONTACT = 40
 CAP_LOW_REQUIRED = 50
 LOW_REQUIRED = 0.30
+# a hard requirement the posting states and the CV does not meet (required degree level, minimum years):
+# a flat penalty keeps the "what if I fix this" numbers meaningful (a hard cap would flatten them all to 0)
+QUAL_PENALTY = 15
+QUAL_PENALTY_MAX = 30
 SCALE = [(90, "Excellent"), (80, "Strong"), (70, "Good"), (55, "Needs work"), (40, "At risk"), (0, "Not ready")]
 BADGE = {"readable": 85, "findable": 70, "matched": 65, "total": 80, "required": 0.70}
 STATUS_RANK = {"Now": 0, "Later": 1, "On hold": 2}
@@ -1227,6 +1231,29 @@ def matched_static(doc, ana, job_text, kw):
     return c
 
 
+def required_qual_gaps(doc, ana, kw):
+    """Hard requirements the posting states and the CV does not meet: required degree level, minimum years.
+    -> short labels, e.g. ["master degree", "12+ years of experience"]."""
+    gaps = []
+    low = doc["modern"].lower()
+    need = str(kw.get("degree_level") or "none").lower()
+    have = next((lvl for lvl, pat in DEGREE_PATTERNS if re.search(pat, low)), "none")
+    if need in DEGREE_RANK and need != "none" and DEGREE_RANK.get(have, 0) < DEGREE_RANK[need]:
+        gaps.append(f"{need} degree")
+    try:
+        need_y = float(kw.get("min_years") or 0)
+    except (TypeError, ValueError):
+        need_y = 0
+    if need_y and experience_years(ana["jobs"]) + 0.5 < need_y:
+        gaps.append(f"{need_y:g}+ years of experience")
+    return gaps
+
+
+def qual_penalty(gaps):
+    """Points subtracted for missing required qualifications (kept small enough that the rest still shows)."""
+    return min(QUAL_PENALTY * len(gaps), QUAL_PENALTY_MAX) if gaps else 0
+
+
 def few_skills(score, n, m3):
     """A job with fewer than KEYWORD_MIN hard skills: the missing places up to KEYWORD_MIN count as the meaning
     match, so one generic skill ('Accounting' of 2) cannot count for too much. -> (score, note)."""
@@ -1316,6 +1343,10 @@ def evaluate(state, pname):
     if req is not None and req < LOW_REQUIRED:
         total = min(total, CAP_LOW_REQUIRED)
         gates.append(f"under {LOW_REQUIRED:.0%} of required skills -> max {CAP_LOW_REQUIRED}")
+    if state.get("qual_gaps"):
+        pen = qual_penalty(state["qual_gaps"])
+        total = max(0.0, total - pen)
+        gates.append(f"missing {', '.join(state['qual_gaps'])} -> -{pen}")
     return {"total": total, "base": base, "penalty": penalty, "parts": parts, "gates": gates,
             "required_coverage": req, "checks": checks}
 
@@ -2463,10 +2494,11 @@ def build_state(doc, job_text, kw, profile=None):
             c.update(findable_static(doc, ana, kw, profile, prof))
             c.update(matched_static(doc, ana, job_text, kw))
         checks[pname] = c
+    qual_gaps = [] if readable_only else required_qual_gaps(doc, ana, kw)
     state = {"checks": checks, "kw": [] if readable_only else keyword_records(kw, ana, job_text),
              "bugs": [code for code, b in bugs.items() if b["found"]],
              "contact": {"email": bool(EMAIL_RE.search(doc["modern"])), "phone": bool(PHONE_RE.search(doc["modern"]))},
-             "honest": honest, "readable_only": readable_only}
+             "honest": honest, "readable_only": readable_only, "qual_gaps": qual_gaps}
     return state, bugs, ana, h_detail
 
 
@@ -2939,11 +2971,14 @@ def score_cv(cv_path, job_path=None, model=None, profile_path=None, doc=None, ro
     per_ats = {}
     for pname in ATS_PROFILES:
         ev = evaluate(state, pname)
+        jm = job_match_of(ev["parts"])
+        if state.get("qual_gaps") and jm is not None:
+            jm = max(0.0, jm - qual_penalty(state["qual_gaps"]) / 100.0)
         per_ats[pname] = {
             "total": None if no_job else round(ev["total"], 1), "label": None if no_job else label_for(ev["total"]),
             "base": None if no_job else round(ev["base"], 1), "penalty": None if no_job else ev["penalty"],
             "gates": ev["gates"], "readable": r1(ev["parts"]["R"], 100), "findable": r1(ev["parts"]["F"], 100),
-            "matched": r1(ev["parts"]["M"], 100), "job_match": r1(job_match_of(ev["parts"]), 100),
+            "matched": r1(ev["parts"]["M"], 100), "job_match": r1(jm, 100),
             "required_coverage": r1(ev["required_coverage"], 100),
             "checks": {n: {"name": c["name"], "part": c["part"], "score": r1(c["score"], 100),
                            "detail": c["detail"], "weight": c["weight"]} for n, c in sorted(ev["checks"].items())},
@@ -2965,6 +3000,7 @@ def score_cv(cv_path, job_path=None, model=None, profile_path=None, doc=None, ro
             "job_title": (kw or {}).get("title"), "title_source": (kw or {}).get("title_source"),
             "keyword_quality": (kw or {}).get("quality"), "keywords_dropped": (kw or {}).get("dropped", []),
             "education_keywords": (kw or {}).get("education_keywords", []),
+            "qual_gaps": state.get("qual_gaps", []),
             "overall": overall, "label": None if no_job else label_for(overall),
             "readable_overall": round(sum(a["readable"] for a in per_ats.values()) / len(per_ats), 1),
             "headline": {"readability": round(sum(a["readable"] for a in per_ats.values()) / len(per_ats), 1),
